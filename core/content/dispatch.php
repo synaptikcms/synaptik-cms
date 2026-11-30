@@ -34,6 +34,7 @@ function processContent($type, $slug, $data, $settings, $category = '', $tag = '
             }
             
             if (!$contentFound) {
+                sl_slug_redirect_maybe();
                 $httpStatus = 404;
                 $pageTitle = '404 — ' . __t('page_not_found');
                 $pageContent = get404PageContent();

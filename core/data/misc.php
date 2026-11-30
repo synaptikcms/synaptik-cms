@@ -129,6 +129,7 @@ function loadDefaultConfig(): array
         'default_meta_title'         => '{page_title} | {site_title}',
         'default_meta_description'   => '{site_description}',
         'enable_seo'                 => true,
+        'auto_slug_redirects'        => true,
         'show_site_title_in_header'  => true,
         'date_format'                => 'Y-m-d',
         'homepage_type'              => 'default',

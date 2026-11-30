@@ -35,7 +35,7 @@ server {
     }
 
     # ── Block PHP execution in /files/ — media files served normally ──────────
-    location ~* ^/files/.*\.php[s5]?$ {
+    location ~* ^/files/.*\.(php[0-9s]?|phtml|phar|pht)(\.|$) {
         deny all;
         return 403;
     }

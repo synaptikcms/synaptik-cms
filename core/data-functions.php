@@ -288,6 +288,41 @@ function generateSEO($pageTitle, $type, $slug, $data, $settings)
     ];
 }
 
+function sl_taxonomy_content_types(): array
+{
+    $types = [];
+    foreach (sl_content_types() as $slug => $definition) {
+        if ($slug === 'page' || empty($definition['supports_taxonomies'])) continue;
+        $types[] = $slug;
+    }
+    return $types;
+}
+
+function sl_group_items_by_type(array $items): array
+{
+    $grouped = [];
+    foreach (sl_taxonomy_content_types() as $type) {
+        $subset = array_values(array_filter($items, fn($item) => ($item['_content_type'] ?? '') === $type));
+        if ($subset) $grouped[$type] = $subset;
+    }
+    return $grouped;
+}
+
+function render_grouped_items_html(array $by_type): string
+{
+    $html = '';
+    foreach ($by_type as $type => $items) {
+        $isProject = $type === 'project';
+        $html .= '<h2>' . hsc(sl_type_label($type, true)) . '</h2>';
+        $html .= '<div class="' . ($isProject ? 'projects-grid' : 'articles-grid') . '">';
+        foreach ($items as $item) {
+            $html .= $isProject ? render_project_card($item) : render_article_card($item);
+        }
+        $html .= '</div>';
+    }
+    return $html;
+}
+
 function renderCategoryPage($category, $data)
 {
     $catStore    = function_exists('sl_load_categories') ? sl_load_categories() : [];
@@ -295,7 +330,7 @@ function renderCategoryPage($category, $data)
     $foundItems  = [];
     $allowedSlugs = array_flip(array_merge([$category], getCategoryDescendants($category, $catStore)));
 
-    foreach (['article', 'project'] as $contentType) {
+    foreach (sl_taxonomy_content_types() as $contentType) {
         if (isset($data[$contentType])) {
             foreach ($data[$contentType] as $item) {
                 if (isset($item['category']) && isset($allowedSlugs[sanitizeSlug($item['category'])])) {
@@ -315,12 +350,9 @@ function renderCategoryPage($category, $data)
         });
     }
 
-    $articles = array_values(array_filter($foundItems, function ($item) {
-        return $item['_content_type'] === 'article';
-    }));
-    $projects = array_values(array_filter($foundItems, function ($item) {
-        return $item['_content_type'] === 'project';
-    }));
+    $by_type  = sl_group_items_by_type($foundItems);
+    $articles = $by_type['article'] ?? [];
+    $projects = $by_type['project'] ?? [];
 
     $settings       = loadConfig();
     $contentListTpl = CMS_ROOT . '/theme/child_theme/' . ($settings['active_theme'] ?? 'default') . '/content-list.php';
@@ -339,22 +371,7 @@ function renderCategoryPage($category, $data)
         if (empty($foundItems)) {
             echo '<p>' . __t('no_content_in_category') . '</p>';
         } else {
-            if (!empty($articles)) {
-                echo '<h2>' . sl_type_label('article', true) . '</h2>';
-                echo '<div class="articles-grid">';
-                foreach ($articles as $article) {
-                    echo render_article_card($article);
-                }
-                echo '</div>';
-            }
-            if (!empty($projects)) {
-                echo '<h2>' . sl_type_label('project', true) . '</h2>';
-                echo '<div class="projects-grid">';
-                foreach ($projects as $project) {
-                    echo render_project_card($project);
-                }
-                echo '</div>';
-            }
+            echo render_grouped_items_html($by_type);
         }
         echo '</section>';
     }
@@ -367,7 +384,7 @@ function renderTagPage($tag, $data)
     $tagName    = $tagStore[$tag]['name'] ?? $tag;
     $foundItems = [];
 
-    foreach (['article', 'project'] as $contentType) {
+    foreach (sl_taxonomy_content_types() as $contentType) {
         if (isset($data[$contentType])) {
             foreach ($data[$contentType] as $item) {
                 if (isset($item['tags']) && is_array($item['tags'])) {
@@ -392,12 +409,9 @@ function renderTagPage($tag, $data)
         });
     }
 
-    $articles = array_values(array_filter($foundItems, function ($item) {
-        return $item['_content_type'] === 'article';
-    }));
-    $projects = array_values(array_filter($foundItems, function ($item) {
-        return $item['_content_type'] === 'project';
-    }));
+    $by_type  = sl_group_items_by_type($foundItems);
+    $articles = $by_type['article'] ?? [];
+    $projects = $by_type['project'] ?? [];
 
     $settings       = loadConfig();
     $contentListTpl = CMS_ROOT . '/theme/child_theme/' . ($settings['active_theme'] ?? 'default') . '/content-list.php';
@@ -416,22 +430,7 @@ function renderTagPage($tag, $data)
         if (empty($foundItems)) {
             echo '<p>' . __t('no_content_with_tag') . '</p>';
         } else {
-            if (!empty($articles)) {
-                echo '<h2>' . sl_type_label('article', true) . '</h2>';
-                echo '<div class="articles-grid">';
-                foreach ($articles as $article) {
-                    echo render_article_card($article);
-                }
-                echo '</div>';
-            }
-            if (!empty($projects)) {
-                echo '<h2>' . sl_type_label('project', true) . '</h2>';
-                echo '<div class="projects-grid">';
-                foreach ($projects as $project) {
-                    echo render_project_card($project);
-                }
-                echo '</div>';
-            }
+            echo render_grouped_items_html($by_type);
         }
         echo '</section>';
     }

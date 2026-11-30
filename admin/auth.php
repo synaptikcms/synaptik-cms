@@ -112,7 +112,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$is_locked) {
 
 			session_regenerate_id(true);
 
-			header('Location: index.php');
+			$next = admin_safe_login_next($_GET['next'] ?? '');
+			header('Location: ' . ($next !== '' ? $next : 'index.php'));
 			exit;
 		} else {
 			$lockData['attempts']++;

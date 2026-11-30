@@ -26,6 +26,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (!isset($_POST['csrf_token']) || !hash_equals($_SESSION['csrf_token'], $_POST['csrf_token'])) {
         $error = __t('auth_csrf_error', 'Invalid security token. Please try again.');
+    } elseif (_sl_configured_canonical_host() === '') {
+        $error = __t('forgot_canonical_host_missing', 'Password reset is unavailable until a canonical host is set in the site settings.');
     } else {
         $inputEmail  = trim($_POST['email'] ?? '');
         $matchedUser = admin_find_user_by_email($inputEmail);

@@ -29,7 +29,7 @@ function sl_admin_index_fields(string $type): array
         'slug', 'custom_slug', 'title', 'date',
         'category', 'tags', 'image', 'image_alt', 'author_id',
         'show_in_menu', 'menu_order',
-        'status', 'publish_at', 'show_date',
+        'status', 'publish_at', 'show_date', 'noindex',
     ];
 
     $specific = [

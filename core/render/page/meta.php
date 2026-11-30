@@ -34,6 +34,17 @@ function render_meta_tags($settings, $metaTitle, $metaDescription, $pageData = n
         $_canonical = cleanUrl('home');
     }
 
+    $_itemNoindex = !empty($pageData['noindex']);
+    if (!$_itemNoindex && !empty($_slug) && !in_array($_type, ['category', 'tag'], true)) {
+        foreach ($data[$_type] ?? [] as $_noindexCandidate) {
+            $_noindexSlug = !empty($_noindexCandidate['custom_slug']) ? $_noindexCandidate['custom_slug'] : ($_noindexCandidate['slug'] ?? '');
+            if ($_noindexSlug === $_slug) {
+                $_itemNoindex = !empty($_noindexCandidate['noindex']);
+                break;
+            }
+        }
+    }
+
     ob_start(); ?>
 <meta property="og:site_name" content="<?php echo hsc($settings['site_title'], $f, $c); ?>">
     <meta name="description" content="<?php echo hsc($metaDescription, $f, $c); ?>">
@@ -56,6 +67,7 @@ function render_meta_tags($settings, $metaTitle, $metaDescription, $pageData = n
 <?php endif; ?>
     <meta property="og:url" content="<?php echo hsc($_canonical, $f, $c); ?>">
     <?php if (!empty($ogImage)): ?><meta property="og:image" content="<?php echo hsc($ogImage, $f, $c); ?>"><?php endif; ?>
+    <meta name="twitter:card" content="<?php echo !empty($ogImage) ? 'summary_large_image' : 'summary'; ?>">
 <?php if ($settings['enable_seo']): ?>
     <?php
         $_isArchive = false;
@@ -67,11 +79,13 @@ function render_meta_tags($settings, $metaTitle, $metaDescription, $pageData = n
                   && !in_array($_type, ['home', '404'], true)) {
             $_isArchive = true;
         }
-        if ($_isArchive) {
+        if ($_isArchive || $_itemNoindex) {
             echo '<meta name="robots" content="noindex, follow">';
         }
     ?>
     <link rel="canonical" href="<?php echo hsc($_canonical, $f, $c); ?>">
+<?php elseif ($_itemNoindex): ?>
+    <meta name="robots" content="noindex, follow">
 <?php endif; ?>
 <?php
     return pl_apply_filter('head_meta_tags', ob_get_clean(), $pageData);

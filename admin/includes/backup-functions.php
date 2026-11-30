@@ -4,9 +4,12 @@ if (!defined('INCLUDED')) {
 	exit('Direct access to this file is not allowed');
 }
 
+require_once __DIR__ . '/backup-parts.php';
+
 if (!function_exists('_backup_build_zip')) {
-	function _backup_build_zip(string $root, string $zipPath): bool
+	function _backup_build_zip(string $root, string $zipPath, array $parts = []): bool
 	{
+		$parts = _backup_parts_clean($parts);
 		if (!class_exists('ZipArchive')) return false;
 		$zip = new ZipArchive();
 		if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) return false;
@@ -27,6 +30,17 @@ if (!function_exists('_backup_build_zip')) {
 		$addDir($root . '/data',  'data');
 		$addDir($root . '/files', 'files');
 		$addDir($root . '/theme/child_theme', 'theme/child_theme');
+		$manifest = ['format' => 1, 'created' => gmdate('c'), 'parts' => [], 'skipped' => []];
+		if (file_exists($root . '/version.json')) {
+			$_v = json_decode((string) file_get_contents($root . '/version.json'), true);
+			$manifest['cms_version'] = is_array($_v) ? ($_v['version'] ?? '') : '';
+		}
+		if ($parts !== []) {
+			[$included, $skipped] = _backup_add_parts($zip, $root, $parts);
+			$manifest['parts']   = $included;
+			$manifest['skipped'] = array_slice($skipped, 0, 200);
+		}
+		$zip->addFromString('backup-manifest.json', json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
 		$zip->close();
 		return file_exists($zipPath) && filesize($zipPath) > 0;
 	}

@@ -3,8 +3,7 @@ require_once __DIR__ . '/includes/session-config.php';
 session_start();
 require_once 'includes/admin-functions.php';
 if (!admin_is_logged_in()) {
-	header('Location: auth.php');
-	exit;
+	admin_redirect_to_login();
 }
 
 $data        = admin_load_data();
@@ -86,7 +85,7 @@ function alt_resolve_thumb_url(string $src): string
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_alt_save'])) {
 	header('Content-Type: application/json');
 
-	$_csrfToken = $_POST['csrf_token'] ?? (getallheaders()['X-CSRF-Token'] ?? '');
+	$_csrfToken = $_POST['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
 	if (!isset($_SESSION['csrf_token']) || !hash_equals($_SESSION['csrf_token'], $_csrfToken)) {
 		echo json_encode(['ok' => false, 'error' => 'invalid_token']);
 		exit;

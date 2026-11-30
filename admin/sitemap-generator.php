@@ -3,8 +3,7 @@ require_once __DIR__ . '/includes/session-config.php';
 session_start();
 require_once 'includes/admin-functions.php';
 if (!admin_is_logged_in()) {
-    header('Location: auth.php');
-    exit;
+    admin_redirect_to_login();
 }
 if (!admin_can_manage_all_content()) {
     http_response_code(403);
@@ -62,6 +61,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['add_exclusion']) || 
 }
 
 $sitemapExclusions = sm_load_exclusions();
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['remove_redirect']) || isset($_POST['clear_redirects']))) {
+    $__tok = $_POST['csrf_token'] ?? '';
+    if (!isset($_SESSION['csrf_token']) || !hash_equals($_SESSION['csrf_token'], $__tok)) {
+        $error = 'Security token invalid or expired. Please try again.';
+        goto sitemap_render;
+    }
+
+    if (isset($_POST['remove_redirect'])) {
+        sl_admin_remove_slug_redirect((string)$_POST['remove_redirect']);
+    } else {
+        sl_admin_clear_slug_redirects();
+    }
+    $message = __t('slug_redirects_updated');
+}
 
 // Generate sitemap when form is submitted
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['generate_sitemap'])) {
@@ -168,6 +182,34 @@ $smExists = file_exists($sitemapPath);
                         <input type="text" name="exclusion_path" placeholder="<?php echo hsc(__t('sitemap_exclusion_placeholder')); ?>">
                         <button type="submit" name="add_exclusion" class="btn btn-outline"><?php _e('sitemap_exclusion_add'); ?></button>
                     </form>
+                </div>
+                <?php
+                $slugRedirects = array_reverse(sl_slug_redirects_load(), true);
+                ?>
+                <div class="site-settings-section">
+                    <h3><?php _e('slug_redirects_title'); ?></h3>
+                    <p class="help-text"><?php _e('slug_redirects_desc'); ?></p>
+                    <?php if (empty($slugRedirects)): ?>
+                    <p class="sitemap-exclusion-empty"><?php _e('slug_redirects_empty'); ?></p>
+                    <?php else: ?>
+                    <p class="help-text"><?php echo hsc(sprintf(__t('slug_redirects_count'), count($slugRedirects))); ?></p>
+                    <ul class="sitemap-exclusion-list">
+                        <?php foreach (array_slice($slugRedirects, 0, 100, true) as $redirectFrom => $redirectTo): ?>
+                        <li>
+                            <code><?php echo hsc($redirectFrom); ?> &rarr; <?php echo hsc($redirectTo); ?></code>
+                            <form method="post" action="">
+                                <input type="hidden" name="csrf_token" value="<?php echo $smCsrf; ?>">
+                                <input type="hidden" name="remove_redirect" value="<?php echo hsc($redirectFrom); ?>">
+                                <button type="submit" class="btn btn-outline btn-sm"><?php _e('slug_redirect_remove'); ?></button>
+                            </form>
+                        </li>
+                        <?php endforeach; ?>
+                    </ul>
+                    <form method="post" action="" onsubmit="return confirm(<?php echo hsc(json_encode(__t('slug_redirects_clear_confirm'), JSON_UNESCAPED_UNICODE)); ?>)">
+                        <input type="hidden" name="csrf_token" value="<?php echo $smCsrf; ?>">
+                        <button type="submit" name="clear_redirects" class="btn btn-outline"><?php _e('slug_redirects_clear'); ?></button>
+                    </form>
+                    <?php endif; ?>
                 </div>
             </div>
 

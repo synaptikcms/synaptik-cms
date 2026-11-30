@@ -7,15 +7,22 @@ if (empty($_SESSION['csrf_token'])) {
 require_once 'includes/admin-functions.php';
 
 if (!admin_is_logged_in()) {
-	header('Location: auth.php');
-	exit;
+	admin_redirect_to_login();
 }
 
 sm_regenerate_if_stale();
 
+$_legacyCoreAdmin = dirname(__DIR__) . '/core/admin';
+if (is_dir($_legacyCoreAdmin) && is_dir(dirname(__DIR__) . '/core/data-write')) {
+	require_once __DIR__ . '/includes/backup-functions.php';
+	_backup_clear_dir($_legacyCoreAdmin, false);
+	@rmdir($_legacyCoreAdmin);
+}
+unset($_legacyCoreAdmin);
+
 function admin_verify_csrf(): bool {
 	$token = $_POST['csrf_token'] ?? $_GET['csrf_token'] ?? '';
-	return isset($_SESSION['csrf_token']) && hash_equals($_SESSION['csrf_token'], $token);
+	return is_string($token) && isset($_SESSION['csrf_token']) && hash_equals($_SESSION['csrf_token'], $token);
 }
 
 function admin_csrf_check(): void {
@@ -145,6 +152,11 @@ if ($_isDestructiveGet) {
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_alt_save']) && ($_GET['action'] ?? '') === 'tools') {
 	header('Content-Type: application/json');
+	if (!admin_verify_csrf()) {
+		http_response_code(403);
+		echo json_encode(['ok' => false, 'error' => 'invalid_token']);
+		exit;
+	}
 	$_alt_data      = loadData();
 	$_allowed_types = sl_all_type_slugs();
 	$_allowed_fields = ['alt_text', 'caption'];

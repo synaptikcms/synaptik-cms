@@ -286,7 +286,7 @@ if (!empty($type) && !empty($slug) && in_array($type, $contentTypes)) {
 			   (!empty($item['image']) ? getBaseUrl() . $item['image'] : '');
 			$ogTitle = $item['og_title'] ?? $metaTitle;
 			$ogDescription = $item['og_description'] ?? $metaDescription;
-			if (in_array($type, ['article', 'project'], true)) {
+			if (in_array($type, ['article', 'project'], true) && ($item['schema_type'] ?? '') !== 'WebPage') {
 				$ogType = 'article';
 				$ogPublishedTime = $item['date'] ?? '';
 				$ogModifiedTime = $item['last_modified'] ?? '';

@@ -98,6 +98,16 @@ $pinnedPlugins = admin_get_pinned_plugins();
 <?php if (empty($plugins)): ?>
 <div class="theme-empty"><?php _e('extensions_no_plugins'); ?></div>
 <?php else: ?>
+<?php if (count($plugins) > 1): ?>
+<div class="content-filters ext-filter">
+	<div class="search-filter has-icon">
+		<?php echo admin_icon('search', '', 16, 'admin-icon search-filter-icon'); ?>
+		<input type="text" id="plugin-filter" placeholder="<?php echo hsc(__t('extensions_search_placeholder')); ?>" aria-label="<?php echo hsc(__t('extensions_search_placeholder')); ?>" autocomplete="off">
+		<button type="button" class="clear-filter-list-btn" id="plugin-filter-clear" aria-label="<?php echo hsc(__t('clear')); ?>">&times;</button>
+	</div>
+	<span class="filter-count" id="plugin-filter-count" hidden></span>
+</div>
+<?php endif; ?>
 <div class="table-wrap">
 <table>
 <thead>
@@ -112,7 +122,7 @@ $pinnedPlugins = admin_get_pinned_plugins();
 <tbody>
 	<?php foreach ($plugins as $slug => $plugin): ?>
 	<?php $_hasMenuUrl = isset($pluginMenuUrls[$slug]); ?>
-	<tr>
+	<tr data-plugin-search="<?php echo hsc(mb_strtolower($slug . ' ' . ($plugin['name'] ?? '') . ' ' . ($plugin['description'] ?? '') . ' ' . ($plugin['author'] ?? ''))); ?>">
 		<td>
 			<div style="display:flex; align-items:flex-start; gap:10px;">
 				<?php if (!empty($pluginMenuIcons[$slug])): ?>
@@ -172,6 +182,7 @@ $pinnedPlugins = admin_get_pinned_plugins();
 </tbody>
 </table>
 </div>
+<p class="theme-empty" id="plugin-filter-empty" hidden><?php _e('extensions_search_empty'); ?></p>
 <?php endif; ?>
 
 <!-- Hidden activate/deactivate form — submitted programmatically -->

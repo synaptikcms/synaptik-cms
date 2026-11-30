@@ -112,7 +112,8 @@ function render_article_card($article)
         <?php if (!empty($article['image'])): ?>
         <div class="article-thumbnail">
             <a href="<?php echo $articleLink; ?>">
-                <img src="<?php echo getBaseUrl() . hsc($article['image']); ?>" alt="<?php echo hsc(!empty($article['image_alt']) ? $article['image_alt'] : $article['title']); ?>" loading="lazy"<?php echo _image_dimensions_attr($article['image']); ?>>
+                <?php $__thumb = get_thumb_src($article['image']); ?>
+                <img src="<?php echo getBaseUrl() . hsc($__thumb); ?>" alt="<?php echo hsc(!empty($article['image_alt']) ? $article['image_alt'] : $article['title']); ?>" loading="lazy"<?php echo _image_dimensions_attr($__thumb); ?>>
             </a>
         </div>
         <?php endif; ?>
@@ -179,7 +180,8 @@ function render_project_card($project)
     <article class="<?php echo $cardClass; ?>">
         <?php if (!empty($project['image'])): ?>
         <div class="project-thumbnail">
-            <img src="<?php echo getBaseUrl() . hsc($project['image']); ?>" alt="<?php echo hsc(!empty($project['image_alt']) ? $project['image_alt'] : $project['title']); ?>" loading="lazy"<?php echo _image_dimensions_attr($project['image']); ?>>
+            <?php $__thumb = get_thumb_src($project['image']); ?>
+            <img src="<?php echo getBaseUrl() . hsc($__thumb); ?>" alt="<?php echo hsc(!empty($project['image_alt']) ? $project['image_alt'] : $project['title']); ?>" loading="lazy"<?php echo _image_dimensions_attr($__thumb); ?>>
         </div>
         <?php endif; ?>
         <div class="project-overlay">

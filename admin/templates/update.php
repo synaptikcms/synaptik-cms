@@ -5,6 +5,7 @@ if (!defined('INCLUDED')) {
 }
 
 require_once dirname(__DIR__) . '/includes/backup-functions.php';
+require_once dirname(__DIR__) . '/includes/update-progress.php';
 
 $root      = dirname(dirname(__DIR__));
 $_upd_info = admin_check_for_update();
@@ -52,6 +53,9 @@ if (!function_exists('_upd_should_skip')) {
 // ── Apply update ──────────────────────────────────────────────────────────────
 if (isset($_POST['apply_update'])) {
 
+	admin_csrf_check();
+	upd_progress_begin();
+
 	if (!class_exists('ZipArchive')) {
 		$_SESSION['error'] = __t('update_failed_no_ziparchive');
 		header('Location: index.php?action=update');
@@ -80,7 +84,7 @@ if (isset($_POST['apply_update'])) {
 			CURLOPT_FOLLOWLOCATION => true,
 			CURLOPT_SSL_VERIFYPEER => true,
 			CURLOPT_USERAGENT      => 'SynaptikCMS-Updater/1.0',
-		]);
+		] + upd_progress_curl_callback(2, 55));
 		curl_exec($ch);
 		$curlErr = curl_errno($ch);
 		curl_close($ch);
@@ -102,6 +106,7 @@ if (isset($_POST['apply_update'])) {
 		exit;
 	}
 
+	upd_progress_set(57, 'validate');
 	// ── Validate ───────────────────────────────────────────────────────────────
 	$zip = new ZipArchive();
 	if ($zip->open($releaseZip) !== true) {
@@ -125,6 +130,7 @@ if (isset($_POST['apply_update'])) {
 	}
 	$zip->close();
 
+	upd_progress_set(62, 'backup');
 	$safetyZip = $bckpsDir . '/pre-update-backup-' . date('Y-m-d-His') . '.zip';
 	if (!_backup_build_zip($root, $safetyZip)) {
 		@unlink($releaseZip);
@@ -133,6 +139,7 @@ if (isset($_POST['apply_update'])) {
 		exit;
 	}
 
+	upd_progress_set(72, 'backup');
 	$coreSafetyZip = $bckpsDir . '/pre-update-core-backup-' . date('Y-m-d-His') . '.zip';
 	if (!_backup_build_core_zip($root, $coreSafetyZip, basename(dirname(__DIR__)))) {
 		@unlink($releaseZip);
@@ -142,6 +149,7 @@ if (isset($_POST['apply_update'])) {
 		exit;
 	}
 
+	upd_progress_set(80, 'extract');
 	// ── Extract ────────────────────────────────────────────────────────────────
 	$tmpDir = $bckpsDir . '/tmp-update-' . uniqid();
 	if (!mkdir($tmpDir, 0755, true)) {
@@ -173,6 +181,7 @@ if (isset($_POST['apply_update'])) {
 	$zip->close();
 	@unlink($releaseZip);
 
+	upd_progress_set(88, 'install');
 	$_adminFolderName = basename(dirname(__DIR__)); // e.g. 'adminy'
 
 	$ok          = true;
@@ -298,6 +307,7 @@ if (file_exists($_vPath)) {
 				<?php if ($_canAutoUpdate): ?>
 					<div class="message warning" style="margin-bottom:16px;"><?php _e('update_warning'); ?></div>
 					<form method="POST" action="index.php?action=update" id="update-form">
+						<input type="hidden" name="csrf_token" value="<?php echo hsc($_SESSION['csrf_token'] ?? ''); ?>">
 						<button type="button" class="btn btn-primary" id="confirm-update-btn">
 							<?php echo admin_icon('arrow-up', 'style="margin-right:5px;vertical-align:-1px"', 13); ?><?php _e('update_apply_btn'); ?>
 						</button>

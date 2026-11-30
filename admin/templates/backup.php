@@ -6,6 +6,7 @@ if (!defined('INCLUDED')) {
 
 require_once dirname(__DIR__) . '/includes/backup-functions.php';
 if (isset($_POST['delete_backup'])) {
+	admin_csrf_check();
 	$root      = dirname(dirname(__DIR__));
 	$backupDir = realpath($root . '/bckps');
 	$filepath  = $backupDir ? realpath($backupDir . DIRECTORY_SEPARATOR . basename($_POST['backup_file'] ?? '')) : false;
@@ -22,6 +23,7 @@ if (isset($_POST['delete_backup'])) {
 
 // ── Download full ZIP backup ───────────────────────────────────────────────────
 if (isset($_POST['create_full_zip_backup'])) {
+	admin_csrf_check();
 	if (!class_exists('ZipArchive')) {
 		$_SESSION['error'] = __t('backup_zip_unavailable');
 		header('Location: index.php?action=backup');
@@ -36,7 +38,14 @@ if (isset($_POST['create_full_zip_backup'])) {
 
 	if (!is_dir($root . '/bckps')) mkdir($root . '/bckps', 0755, true);
 
-	if (!_backup_build_zip($root, $zipPath)) {
+	$createParts = _backup_parts_clean($_POST['backup_parts'] ?? []);
+	if ($createParts !== [] && !admin_is_admin()) {
+		$_SESSION['error'] = __t('restore_admin_only');
+		header('Location: index.php?action=backup');
+		exit;
+	}
+
+	if (!_backup_build_zip($root, $zipPath, $createParts)) {
 		$_SESSION['error'] = __t('backup_zip_open_failed');
 		header('Location: index.php?action=backup');
 		exit;
@@ -58,7 +67,22 @@ if (isset($_POST['create_full_zip_backup'])) {
 // ── Restore from ZIP backup ────────────────────────────────────────────────────
 if (isset($_POST['restore_zip_backup']) && isset($_FILES['backup_zip_file'])) {
 
+	admin_csrf_check();
 	$root = dirname(dirname(__DIR__));
+
+	$restoreParts = _backup_parts_clean($_POST['restore_parts'] ?? []);
+	if ($restoreParts !== []) {
+		if (!admin_is_admin()) {
+			$_SESSION['error'] = __t('restore_admin_only');
+			header('Location: index.php?action=backup');
+			exit;
+		}
+		if (empty($_POST['restore_own_backup'])) {
+			$_SESSION['error'] = __t('restore_own_required');
+			header('Location: index.php?action=backup');
+			exit;
+		}
+	}
 
 	// ── Upload validation ──────────────────────────────────────────────────────
 	$uploadErr = $_FILES['backup_zip_file']['error'] ?? UPLOAD_ERR_NO_FILE;
@@ -100,6 +124,14 @@ if (isset($_POST['restore_zip_backup']) && isset($_FILES['backup_zip_file'])) {
 		exit;
 	}
 
+	$preErr = _backup_zip_precheck($zip, $restoreParts !== []);
+	if ($preErr !== null) {
+		$zip->close();
+		$_SESSION['error'] = __t($preErr);
+		header('Location: index.php?action=backup');
+		exit;
+	}
+
 	// Must contain config.json (or legacy settings.json) and at least one file under data/
 	$hasSettings = ($zip->locateName('config.json') !== false) || ($zip->locateName('settings.json') !== false);
 	$hasData     = false;
@@ -119,8 +151,12 @@ if (isset($_POST['restore_zip_backup']) && isset($_FILES['backup_zip_file'])) {
 	$valResult = zip_validate_entries(
 		$zip,
 		$bckpAllowedExt,
-		['data/', 'files/', 'private/', '.htaccess'],
-		['theme/child_theme/' => $bckpChildThemeExt]
+		['data/', 'files/', 'private/', 'plugins/', '.htaccess'],
+		[
+			'theme/'   => array_values(array_unique(array_merge($bckpChildThemeExt, _backup_ext_list('themes')))),
+			'plugins/' => _backup_ext_list('plugins'),
+			'private/' => _backup_ext_list('private'),
+		]
 	);
 	if (!$valResult['ok']) {
 		$zip->close();
@@ -134,7 +170,7 @@ if (isset($_POST['restore_zip_backup']) && isset($_FILES['backup_zip_file'])) {
 	if (!is_dir($bckpsDir)) mkdir($bckpsDir, 0755, true);
 	$safetyZipPath = $bckpsDir . '/pre-restore-backup-' . date('Y-m-d-His') . '.zip';
 
-	if (!_backup_build_zip($root, $safetyZipPath)) {
+	if (!_backup_build_zip($root, $safetyZipPath, $restoreParts)) {
 		$zip->close();
 		$_SESSION['error'] = __t('restore_zip_safety_failed');
 		header('Location: index.php?action=backup');
@@ -156,7 +192,7 @@ if (isset($_POST['restore_zip_backup']) && isset($_FILES['backup_zip_file'])) {
 		}
 	});
 
-	if (!$zip->extractTo($tmpDir)) {
+	if (!$zip->extractTo($tmpDir, _backup_extract_list($zip, $restoreParts))) {
 		$zip->close();
 		_backup_remove_dir($tmpDir);
 		$_SESSION['error'] = __t('restore_zip_extract_failed');
@@ -165,6 +201,14 @@ if (isset($_POST['restore_zip_backup']) && isset($_FILES['backup_zip_file'])) {
 	}
 	$zip->close();
 	$ok = true;
+
+	$plan = _backup_stage_plan($tmpDir, $restoreParts);
+	if (!$plan['ok']) {
+		_backup_remove_dir($tmpDir);
+		$_SESSION['error'] = sprintf(__t($plan['error']), preg_replace('/[^A-Za-z0-9 _.\-]/', '?', $plan['arg']));
+		header('Location: index.php?action=backup');
+		exit;
+	}
 
 	$tmpSettings = $tmpDir . '/config.json';
 	if (!file_exists($tmpSettings)) {
@@ -194,11 +238,23 @@ if (isset($_POST['restore_zip_backup']) && isset($_FILES['backup_zip_file'])) {
 		$ok = $ok && (copy($tmpDir . '/.htaccess', $root . '/.htaccess') !== false);
 	}
 
+	$partsResult = ['ok' => true, 'themes' => 0, 'plugins' => 0, 'private' => false];
+	if ($restoreParts !== []) {
+		if (!function_exists('pl_load_registry')) require_once dirname(dirname(__DIR__)) . '/core/plugin-api.php';
+		$partsResult = _backup_apply_parts($tmpDir, $root, $plan);
+		$ok = $ok && $partsResult['ok'];
+		if (function_exists('sl_clear_all_cache')) sl_clear_all_cache();
+	}
+
 	// ── Cleanup temp ──────────────────────────────────────────────────────────
 	_backup_remove_dir($tmpDir);
 
 	if ($ok) {
 		$_SESSION['message'] = __t('restore_zip_success');
+		if ($restoreParts !== []) {
+			$_SESSION['message'] .= ' ' . sprintf(__t('restore_parts_summary'), $partsResult['themes'], $partsResult['plugins']);
+			if ($partsResult['private']) $_SESSION['message'] .= ' ' . __t('restore_parts_private_done');
+		}
 		sl_admin_log_activity('backup_restored');
 	} else {
 		$_SESSION['error'] = __t('restore_zip_failed');
@@ -243,6 +299,15 @@ if (is_dir($_bckpsDir)) {
 						<div class="message warning"><?php _e('backup_zip_unavailable'); ?></div>
 					<?php else: ?>
 						<form method="POST" action="index.php?action=backup" style="margin-top:16px;">
+							<input type="hidden" name="csrf_token" value="<?php echo hsc($_SESSION['csrf_token'] ?? ''); ?>">
+							<div class="form-group">
+								<label><?php _e('backup_parts_label'); ?></label>
+								<div><label class="checkbox-label"><input type="checkbox" checked disabled> <?php _e('backup_part_content'); ?></label></div>
+								<div><label class="checkbox-label"><input type="checkbox" name="backup_parts[]" value="themes"> <?php _e('backup_part_themes'); ?></label></div>
+								<div><label class="checkbox-label"><input type="checkbox" name="backup_parts[]" value="plugins"> <?php _e('backup_part_plugins'); ?></label></div>
+								<div><label class="checkbox-label"><input type="checkbox" name="backup_parts[]" value="private" id="backup-part-private"> <?php _e('backup_part_private'); ?></label></div>
+								<p class="help-text" id="backup-private-warning" style="display:none;color:var(--warning-text);"><?php _e('backup_part_private_warn'); ?></p>
+							</div>
 							<button type="submit" name="create_full_zip_backup" class="btn btn-primary">
 								<?php echo admin_icon('download', 'style="margin-right:5px;vertical-align:-1px"', 13); ?><?php _e('backup_full_zip_btn'); ?>
 							</button>
@@ -259,9 +324,22 @@ if (is_dir($_bckpsDir)) {
 						<div class="blockquote warning" style="margin-top:10px;"><?php _e('backup_zip_unavailable'); ?></div>
 					<?php else: ?>
 						<form method="POST" action="index.php?action=backup" enctype="multipart/form-data" id="restore-zip-form" style="margin-top:16px;">
+							<input type="hidden" name="csrf_token" value="<?php echo hsc($_SESSION['csrf_token'] ?? ''); ?>">
 							<div class="form-group">
 								<label for="backup_zip_file"><?php _e('restore_zip_select'); ?> :</label>
 								<input type="file" style="width:auto;" name="backup_zip_file" id="backup_zip_file" accept=".zip" required>
+							</div>
+							<div class="form-group">
+								<label><?php _e('restore_parts_label'); ?></label>
+								<div><label class="checkbox-label"><input type="checkbox" name="restore_parts[]" value="themes" class="restore-code-part"> <?php _e('restore_part_themes'); ?></label></div>
+								<div><label class="checkbox-label"><input type="checkbox" name="restore_parts[]" value="plugins" class="restore-code-part"> <?php _e('restore_part_plugins'); ?></label></div>
+								<div><label class="checkbox-label"><input type="checkbox" name="restore_parts[]" value="private" class="restore-code-part"> <?php _e('restore_part_private'); ?></label></div>
+							</div>
+							<div id="restore-code-warning" style="display:none;">
+								<div class="blockquote warning"><?php _e('restore_code_warning'); ?></div>
+								<div class="form-group" style="margin-top:10px;">
+									<label class="checkbox-label"><input type="checkbox" name="restore_own_backup" value="1" id="restore-own-backup"> <?php _e('restore_own_backup'); ?></label>
+								</div>
 							</div>
 							<button type="button" class="btn btn-warning" id="restore-zip-confirm-btn">
 								<?php echo admin_icon('update', 'style="margin-right:5px;vertical-align:-1px"', 13); ?><?php _e('restore_zip_btn'); ?>

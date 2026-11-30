@@ -19,6 +19,9 @@ function admin_fetch_extensions_registry(): array {
 		}
 	}
 
+	$stale    = file_exists($cacheFile) ? json_decode((string)file_get_contents($cacheFile), true) : null;
+	$fallback = is_array($stale) ? $stale + $empty : $empty;
+
 	$json = false;
 	if (function_exists('curl_init')) {
 		$ch = curl_init($remoteUrl);
@@ -35,10 +38,11 @@ function admin_fetch_extensions_registry(): array {
 		$ctx  = stream_context_create(['http' => ['timeout' => 3]]);
 		$json = @file_get_contents($remoteUrl, false, $ctx);
 	}
-	if ($json === false) return $empty;
-
-	$remote = json_decode($json, true);
-	if (!is_array($remote)) return $empty;
+	$remote = $json === false ? null : json_decode($json, true);
+	if (!is_array($remote)) {
+		if (is_array($stale) && is_writable($cacheDir)) touch($cacheFile);
+		return $fallback;
+	}
 
 	if (!is_dir($cacheDir)) @mkdir($cacheDir, 0755, true);
 	if (is_writable($cacheDir)) file_put_contents($cacheFile, $json);
@@ -95,6 +99,8 @@ function _admin_check_extension_updates(string $type): array {
 function admin_apply_extension_update(string $type, string $slug): array {
 	require_once __DIR__ . '/backup-functions.php';
 	require_once __DIR__ . '/zip-validation.php';
+	require_once __DIR__ . '/update-progress.php';
+	upd_progress_begin();
 
 	$isTheme = ($type === 'theme');
 	$slug    = preg_replace('/[^a-z0-9_\-]/', '', strtolower($slug));
@@ -143,7 +149,7 @@ function admin_apply_extension_update(string $type, string $slug): array {
 			CURLOPT_SSL_VERIFYPEER => true,
 			CURLOPT_FAILONERROR    => true,
 			CURLOPT_USERAGENT      => 'SynaptikCMS-Updater/1.0',
-		]);
+		] + upd_progress_curl_callback(2, 60));
 		curl_exec($ch);
 		$curlErr  = curl_errno($ch);
 		$httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -173,6 +179,7 @@ function admin_apply_extension_update(string $type, string $slug): array {
 			: __t('update_failed_download')];
 	}
 
+	upd_progress_set(62, 'validate');
 	// ── Validate — manifest + full entry scan (path traversal, extensions) ─────
 	$manifestName = $isTheme ? 'theme.json' : 'plugin.json';
 	$allowedExt   = ['php','css','js','json','html','htm','svg','png','jpg','jpeg','webp','gif','ico','woff','woff2','ttf','eot','otf','txt','md'];
@@ -195,6 +202,7 @@ function admin_apply_extension_update(string $type, string $slug): array {
 	}
 	$zip->close();
 
+	upd_progress_set(70, 'backup');
 	// ── Safety backup of the current extension folder only ────────────────────
 	$safetyZip = $bckpsDir . '/pre-ext-update-' . $slug . '-' . date('Y-m-d-His') . '.zip';
 	if (!_ext_upd_backup_dir($destDir, $safetyZip)) {
@@ -202,6 +210,7 @@ function admin_apply_extension_update(string $type, string $slug): array {
 		return ['success' => false, 'error' => __t('update_failed_safety')];
 	}
 
+	upd_progress_set(80, 'extract');
 	// ── Extract to a temp folder ────────────────────────────────────────────
 	$tmpDir = $bckpsDir . '/tmp-ext-update-' . uniqid();
 	if (!mkdir($tmpDir, 0755, true)) {
@@ -234,6 +243,7 @@ function admin_apply_extension_update(string $type, string $slug): array {
 		return ['success' => false, 'error' => __t('update_failed_extract')];
 	}
 
+	upd_progress_set(90, 'install');
 	$preserve = $isTheme ? [] : ['data', 'private'];
 	$ok = _ext_upd_copy_over($srcDir, $destDir, $preserve);
 
@@ -245,6 +255,7 @@ function admin_apply_extension_update(string $type, string $slug): array {
 	if (file_exists($cacheFile)) @unlink($cacheFile);
 	if (function_exists('sl_clear_all_cache')) sl_clear_all_cache();
 
+	upd_progress_set(100, 'install');
 	if (!$ok) {
 		return ['success' => false, 'error' => __t('update_failed_apply')];
 	}

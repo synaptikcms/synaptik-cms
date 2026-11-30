@@ -2,7 +2,7 @@
 function render_content_html($html, $item = null)
 {
     if (empty($html)) {
-        return '';
+        return $item !== null ? (string) pl_apply_filter('render_content_html', '', $item) : '';
     }
 
     if (!empty($item['content_format']) && $item['content_format'] === 'markdown') {
@@ -253,7 +253,7 @@ function render_recent_articles_shortcode(int $limit, string $tag = '', string $
         $html .= '<article class="article-card">';
         if (!empty($a['image'])) {
             $html .= '<div class="article-thumbnail"><a href="' . $url . '">'
-                   . '<img src="' . getBaseUrl() . hsc($a['image']) . '" alt="' . hsc(!empty($a['image_alt']) ? $a['image_alt'] : $a['title']) . '" loading="lazy"' . _image_dimensions_attr($a['image']) . '>'
+                   . '<img src="' . getBaseUrl() . hsc(get_thumb_src($a['image'])) . '" alt="' . hsc(!empty($a['image_alt']) ? $a['image_alt'] : $a['title']) . '" loading="lazy"' . _image_dimensions_attr(get_thumb_src($a['image'])) . '>'
                    . '</a></div>';
         }
         $html .= '<div class="article-details">';
@@ -302,7 +302,7 @@ function render_recent_projects_shortcode(int $limit): string
         $html .= '<article class="' . $cardClass . '">';
         if (!empty($p['image'])) {
             $html .= '<div class="project-thumbnail">'
-                   . '<img src="' . getBaseUrl() . hsc($p['image']) . '" alt="' . hsc(!empty($p['image_alt']) ? $p['image_alt'] : $p['title']) . '" loading="lazy"' . _image_dimensions_attr($p['image']) . '>'
+                   . '<img src="' . getBaseUrl() . hsc(get_thumb_src($p['image'])) . '" alt="' . hsc(!empty($p['image_alt']) ? $p['image_alt'] : $p['title']) . '" loading="lazy"' . _image_dimensions_attr(get_thumb_src($p['image'])) . '>'
                    . '</div>';
         }
         $html .= '<div class="project-overlay">';

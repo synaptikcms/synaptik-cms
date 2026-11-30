@@ -142,6 +142,7 @@ function sm_regenerate(): bool
             $category   = $item['category']    ?? '';
 
             if (empty($slug) && empty($customSlug)) continue;
+            if (!empty($item['noindex'])) continue;
 
             $itemUrl = admin_content_url($ct, $slug, $customSlug, $category);
             $addUrl($itemUrl, sm_item_lastmod($item), $priorities[$ct] ?? '0.8');

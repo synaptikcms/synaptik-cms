@@ -154,6 +154,7 @@ if (isset($_POST['save_settings'])) {
 	$appSettings['default_meta_title'] = trim($_POST['default_meta_title']);
 	$appSettings['default_meta_description'] = trim($_POST['default_meta_description']);
 	$appSettings['enable_seo'] = isset($_POST['enable_seo']);
+	$appSettings['auto_slug_redirects'] = isset($_POST['auto_slug_redirects']);
 	$appSettings['schema_author_name']    = trim($_POST['schema_author_name'] ?? '');
 	$appSettings['schema_publisher_type'] = in_array($_POST['schema_publisher_type'] ?? '', ['Person', 'Organization'], true)
 		? $_POST['schema_publisher_type'] : 'Person';
@@ -188,6 +189,11 @@ if (isset($_POST['save_settings'])) {
 	$appSettings['autosave_interval'] = in_array((int)($_POST['autosave_interval'] ?? 5), [1, 3, 5, 10], true)
 		? (int)$_POST['autosave_interval']
 		: 5;
+	$displayDefaults = [];
+	foreach (['show_featured_image', 'show_date', 'show_title', 'show_on_homepage', 'show_related_items'] as $_ddKey) {
+		$displayDefaults[$_ddKey] = !empty($_POST['display_defaults'][$_ddKey]);
+	}
+	$appSettings['display_defaults'] = $displayDefaults;
 	$appSettings['default_editor'] = in_array($_POST['default_editor'] ?? 'html', ['html', 'markdown'], true)
 		? $_POST['default_editor']
 		: 'html';

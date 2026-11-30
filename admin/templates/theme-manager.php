@@ -10,6 +10,7 @@ $activeTheme = $appSettings['active_theme'] ?? 'default';
 $themesDir   = '../theme/';
 
 require_once __DIR__ . '/../includes/extension-update-functions.php';
+require_once __DIR__ . '/../includes/starter-functions.php';
 
 // ── HELPERS ───────────────────────────────────────────────────────────────────
 if (!function_exists('tm_delete_dir')) {
@@ -92,6 +93,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_theme'])) {
 	exit;
 }
 
+// ── STARTER CONTENT ───────────────────────────────────────────────────────────
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['starter_install'])) {
+	admin_csrf_check();
+	$themeName = basename($_POST['theme_name'] ?? '');
+	$result    = starter_install($themeName, !empty($_POST['starter_settings']), !empty($_POST['starter_identity']));
+
+	if ($result['ok']) {
+		$_SESSION['message'] = sprintf(__t('starter_success'), (int) $result['created'], (int) $result['skipped']);
+	} else {
+		$_SESSION['error'] = __t($result['error']);
+	}
+
+	header('Location: index.php?action=manage_themes');
+	exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['starter_remove'])) {
+	admin_csrf_check();
+	$themeName = basename($_POST['theme_name'] ?? '');
+	$result    = starter_remove($themeName);
+
+	if ($result['ok']) {
+		$_SESSION['message'] = sprintf(__t('starter_removed'), (int) $result['removed']);
+	} else {
+		$_SESSION['error'] = __t($result['error']);
+	}
+
+	header('Location: index.php?action=manage_themes');
+	exit;
+}
+
 // ── BUILD THEMES LIST ─────────────────────────────────────────────────────────
 $protocol   = isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? 'https' : 'http';
 $domain     = $_SERVER['HTTP_HOST'];
@@ -128,6 +160,8 @@ if (is_dir($themesDir)) {
 			'author'      => $themeMeta['author']      ?? '',
 			'version'     => $themeMeta['version']     ?? '',
 			'description' => $themeMeta['description'] ?? '',
+			'has_starter' => starter_has_pack($dir),
+			'starter_on'  => starter_is_installed($dir),
 		];
 	}
 }
@@ -160,9 +194,19 @@ $themeUpdates = admin_check_theme_updates();
 <?php if (empty($themes)): ?>
 <div class="theme-empty"><?php _e('theme_manager_no_themes'); ?></div>
 <?php else: ?>
+<?php if (count($themes) > 1): ?>
+<div class="content-filters ext-filter">
+	<div class="search-filter has-icon">
+		<?php echo admin_icon('search', '', 16, 'admin-icon search-filter-icon'); ?>
+		<input type="text" id="theme-filter" placeholder="<?php echo hsc(__t('theme_manager_search_placeholder')); ?>" aria-label="<?php echo hsc(__t('theme_manager_search_placeholder')); ?>" autocomplete="off">
+		<button type="button" class="clear-filter-list-btn" id="theme-filter-clear" aria-label="<?php echo hsc(__t('clear')); ?>">&times;</button>
+	</div>
+	<span class="filter-count" id="theme-filter-count" hidden></span>
+</div>
+<?php endif; ?>
 <div class="theme-grid">
 	<?php foreach ($themes as $theme): ?>
-	<div class="theme-card <?php echo $theme['active'] ? 'is-active' : ''; ?>">
+	<div class="theme-card <?php echo $theme['active'] ? 'is-active' : ''; ?>" data-theme-search="<?php echo hsc(mb_strtolower($theme['name'] . ' ' . $theme['label'] . ' ' . $theme['author'] . ' ' . $theme['description'])); ?>">
 
 		<?php if ($theme['has_preview']): ?>
 			<img
@@ -224,6 +268,12 @@ $themeUpdates = admin_check_theme_updates();
 					class="btn btn-primary btn-sm theme-update-btn"
 					data-theme-name="<?php echo hsc($theme['name']); ?>" data-theme-label="<?php echo hsc($theme['label']); ?>" data-remote-version="<?php echo hsc($themeUpdates[$theme['name']]['remote_version']); ?>"><?php echo admin_icon('update'); ?> <?php _e('theme_update_btn', 'Update'); ?></button>
 				<?php endif; ?>
+				<?php if ($theme['has_starter'] && ($theme['active'] || $theme['starter_on'])): ?>
+				<button
+					type="button"
+					class="btn btn-outline btn-sm <?php echo $theme['starter_on'] ? 'starter-remove-btn' : 'starter-install-btn'; ?>"
+					data-theme-name="<?php echo hsc($theme['name']); ?>" data-theme-label="<?php echo hsc($theme['label']); ?>"><?php $theme['starter_on'] ? _e('starter_remove_btn') : _e('starter_install_btn'); ?></button>
+				<?php endif; ?>
 				<button
 				type="button"
 				class="btn btn-outline theme-preview-btn"
@@ -234,6 +284,7 @@ $themeUpdates = admin_check_theme_updates();
 	</div>
 	<?php endforeach; ?>
 </div>
+<p class="theme-empty" id="theme-filter-empty" hidden><?php _e('theme_manager_search_empty'); ?></p>
 <?php endif; ?>
 
 <!-- Hidden delete form — submitted programmatically -->
@@ -248,6 +299,20 @@ $themeUpdates = admin_check_theme_updates();
 	<input type="hidden" name="csrf_token" value="<?php echo hsc($_SESSION['csrf_token'] ?? ''); ?>">
 	<input type="hidden" name="activate_theme" value="1">
 	<input type="hidden" name="theme_name" id="activate-theme-name" value="">
+</form>
+
+<form id="starter-install-form" method="POST" action="index.php?action=manage_themes" style="display:none;">
+	<input type="hidden" name="csrf_token" value="<?php echo hsc($_SESSION['csrf_token'] ?? ''); ?>">
+	<input type="hidden" name="starter_install" value="1">
+	<input type="hidden" name="theme_name" id="starter-install-name" value="">
+	<input type="hidden" name="starter_settings" id="starter-install-settings" value="">
+	<input type="hidden" name="starter_identity" id="starter-install-identity" value="">
+</form>
+
+<form id="starter-remove-form" method="POST" action="index.php?action=manage_themes" style="display:none;">
+	<input type="hidden" name="csrf_token" value="<?php echo hsc($_SESSION['csrf_token'] ?? ''); ?>">
+	<input type="hidden" name="starter_remove" value="1">
+	<input type="hidden" name="theme_name" id="starter-remove-name" value="">
 </form>
 
 <!-- Hidden update form — submitted programmatically -->

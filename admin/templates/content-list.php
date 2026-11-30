@@ -157,9 +157,10 @@ $_cl_json_categories = json_encode($_cl_categories, JSON_HEX_TAG | JSON_HEX_AMP 
 ><?php echo $_cl_json_items; ?></script>
 
 <div class="content-filters">
-	<div class="search-filter">
+	<div class="search-filter has-icon">
+		<?php echo admin_icon('search', '', 16, 'admin-icon search-filter-icon'); ?>
 		<input type="text" id="content-search"
-			placeholder="<?php printf(hsc(__t('search_type')), hsc(sl_type_label($contentType, true))); ?>">
+			placeholder="<?php echo hsc(__t('search_type_' . $contentType, __t('search_type'))); ?>">
 		<button id="clear-search" class="clear-filter-list-btn">×</button>
 	</div>
 

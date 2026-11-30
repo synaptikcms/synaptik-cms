@@ -76,6 +76,7 @@ function admin_build_content_item_from_post(
 		'meta_description'     => trim($post['meta_description'] ?? ''),
 		'meta_keywords'        => trim($post['meta_keywords'] ?? ''),
 		'canonical_url'        => trim($post['canonical_url'] ?? ''),
+		'noindex'              => isset($post['noindex']),
 		'schema_type'          => trim($post['schema_type'] ?? ''),
 		'og_title'             => trim($post['og_title'] ?? ''),
 		'og_description'       => trim($post['og_description'] ?? ''),
@@ -132,7 +133,8 @@ function admin_build_content_item_from_post(
 		$item['summary'] = trim($post['summary'] ?? '');
 	}
 	if ($type === 'page') {
-		$item['page_template'] = trim($post['page_template'] ?? '');
+		$pageTemplate = trim((string)($post['page_template'] ?? ''));
+		$item['page_template'] = preg_match('/^[A-Za-z0-9_-]+$/', $pageTemplate) ? $pageTemplate : '';
 	}
 	if ($type === 'article' || $type === 'project') {
 		$item['show_on_homepage'] = isset($post['show_on_homepage']);
@@ -214,7 +216,7 @@ function admin_build_content_item_from_post(
 		$item['last_modified'] = date('Y-m-d H:i');
 		$managedFields = [
 			'title', 'author_id', 'slug', 'custom_slug', 'content',
-			'meta_title', 'meta_description', 'meta_keywords', 'canonical_url', 'schema_type',
+			'meta_title', 'meta_description', 'meta_keywords', 'canonical_url', 'noindex', 'schema_type',
 			'og_title', 'og_description', 'og_image',
 			'show_featured_image', 'show_date', 'show_title', 'show_related_items',
 			'gallery_layout', 'category', 'tags', 'show_tags_at_bottom', 'content_format',

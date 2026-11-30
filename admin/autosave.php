@@ -10,7 +10,7 @@ if (!admin_is_logged_in()) {
 	exit;
 }
 
-$_csrfToken = $_POST['csrf_token'] ?? (getallheaders()['X-CSRF-Token'] ?? '');
+$_csrfToken = $_POST['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
 if (!isset($_SESSION['csrf_token']) || !hash_equals($_SESSION['csrf_token'], $_csrfToken)) {
 	echo json_encode(['error' => 'Invalid security token.']);
 	exit;

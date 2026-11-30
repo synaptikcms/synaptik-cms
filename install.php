@@ -616,9 +616,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!is_dir($filesDir)) @mkdir($filesDir, 0755, true);
         file_put_contents($filesDir . '/.htaccess',
             "# Block PHP execution inside /files/ — media files are served normally.\n"
-            . "<FilesMatch \\.php[s5]?\$>\n"
-            . "    <IfModule mod_authz_core.c>\n        Require all denied\n    </IfModule>\n"
-            . "    <IfModule !mod_authz_core.c>\n        Order allow,deny\n        Deny from all\n    </IfModule>\n"
+            . "<IfModule mod_mime.c>\n"
+            . "    RemoveHandler .php .php3 .php4 .php5 .php7 .php8 .phtml .phps .pht .phar\n"
+            . "    RemoveType .php .php3 .php4 .php5 .php7 .php8 .phtml .phps .pht .phar\n"
+            . "</IfModule>\n"
+            . "<FilesMatch \"\\.(php[0-9s]?|phtml|phar|pht)(\\.|\$)\">\n"
+            . "    <IfModule mod_authz_core.c>\n"
+            . "        Require all denied\n"
+            . "    </IfModule>\n"
+            . "    <IfModule !mod_authz_core.c>\n"
+            . "        Order allow,deny\n"
+            . "        Deny from all\n"
+            . "    </IfModule>\n"
             . "</FilesMatch>\n"
         );
 

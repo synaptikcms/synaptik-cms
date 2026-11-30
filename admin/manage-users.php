@@ -4,8 +4,7 @@ session_start();
 require_once 'includes/admin-functions.php';
 
 if (!admin_is_logged_in()) {
-	header('Location: auth.php');
-	exit;
+	admin_redirect_to_login();
 }
 if (!admin_is_admin()) {
 	http_response_code(403);

@@ -202,7 +202,7 @@ function _md_to_html(string $md, bool $isTopLevel = true): string
         }
 
         if (strpos($line, '|') !== false && $i + 1 < $n && preg_match('/^[|:\s-]+$/', $lines[$i + 1])) {
-            $headerCells = array_map('trim', explode('|', trim($line, '|')));
+            $headerCells = array_map('trim', explode('|', trim(trim($line), '|')));
             $output .= '<table><thead><tr>';
             foreach ($headerCells as $cell) {
                 $output .= '<th>' . _md_inline($cell) . '</th>';
@@ -210,7 +210,7 @@ function _md_to_html(string $md, bool $isTopLevel = true): string
             $output .= '</tr></thead><tbody>' . "\n";
             $i += 2;
             while ($i < $n && strpos($lines[$i], '|') !== false) {
-                $cells = array_map('trim', explode('|', trim($lines[$i], '|')));
+                $cells = array_map('trim', explode('|', trim(trim($lines[$i]), '|')));
                 $output .= '<tr>';
                 foreach ($cells as $cell) {
                     $output .= '<td>' . _md_inline($cell) . '</td>';

@@ -59,6 +59,19 @@ function _image_dimensions_attr(string $relativePath): string {
 	return ' width="' . (int)$size[0] . '" height="' . (int)$size[1] . '"';
 }
 
+function get_thumb_src(string $relativePath): string {
+	if ($relativePath === '' || strpos($relativePath, '://') !== false || strpos($relativePath, '..') !== false) return $relativePath;
+	$dir  = dirname($relativePath);
+	$dir  = ($dir === '.' || $dir === '/') ? '' : $dir . '/';
+	$base = basename($relativePath);
+	$stem = pathinfo($base, PATHINFO_FILENAME);
+	foreach (['thumb_' . $base, 'thumb_' . $stem . '.webp'] as $name) {
+		$candidate = $dir . 'thumbs/' . $name;
+		if (is_file(CMS_ROOT . '/' . ltrim($candidate, '/'))) return $candidate;
+	}
+	return $relativePath;
+}
+
 function getBaseUrl() {
 	$origin = (_sl_request_is_https() ? 'https' : 'http') . '://' . _sl_request_host();
 
@@ -327,6 +340,9 @@ function getAvailableThemes() {
 }
 
 function loadThemeTemplate($template, $params = []) {
+   if (!is_string($template) || !preg_match('#^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$#', $template)) {
+	   return;
+   }
    $settings = loadConfig();
    $theme = $settings['active_theme'] ?? 'default';
    extract($params, EXTR_SKIP);
@@ -335,7 +351,6 @@ function loadThemeTemplate($template, $params = []) {
    $basePath . "/theme/child_theme/{$theme}/{$template}.php",
    $basePath . "/theme/{$theme}/{$template}.php", // Theme-specific template
    $basePath . "/theme/default/{$template}.php", // Default theme fallback
-   $basePath . "/{$template}.php" // Root fallback
    ];
 
    foreach ($templatePaths as $path) {
@@ -344,7 +359,7 @@ function loadThemeTemplate($template, $params = []) {
 		   return;
 	   }
    }
-   echo "<!-- Template not found: {$template} (Looked in theme/child_theme/{$theme}/, theme/{$theme}/, theme/default/, and root) -->";
+   echo "<!-- Template not found: {$template} (Looked in theme/child_theme/{$theme}/, theme/{$theme}/ and theme/default/) -->";
 }
 
 require_once __DIR__ . '/lang-cache.php';

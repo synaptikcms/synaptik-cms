@@ -4,6 +4,27 @@ if (!defined('INCLUDED')) {
     exit;
 }
 
+function admin_safe_login_next($value): string {
+	if (!is_string($value) || strlen($value) > 500) return '';
+	if (!preg_match('/^(?!auth\.php)[A-Za-z0-9_\-]+\.php(\?[A-Za-z0-9_\-.=&%\[\]]*)?\z/', $value)) return '';
+	return $value;
+}
+
+function admin_redirect_to_login(): never {
+	$target = 'auth.php';
+	if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
+		$file = basename((string)parse_url((string)($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH));
+		if (!str_ends_with($file, '.php')) $file = 'index.php';
+		$query = (string)($_SERVER['QUERY_STRING'] ?? '');
+		$next = admin_safe_login_next($file . ($query !== '' ? '?' . $query : ''));
+		if ($next !== '' && $next !== 'index.php') {
+			$target .= '?next=' . rawurlencode($next);
+		}
+	}
+	header('Location: ' . $target);
+	exit;
+}
+
 function admin_can_edit_draft(array $draftData): bool {
 	if (admin_can_manage_all_content()) return true;
 	$ownerId = $draftData['admin_user_id'] ?? null;
@@ -45,12 +66,43 @@ function admin_is_logged_in() {
 	return true;
 }
 
+function admin_data_lock(bool $acquire): void {
+	static $fp = null;
+	if (!$acquire) {
+		if ($fp !== null) {
+			flock($fp, LOCK_UN);
+			fclose($fp);
+			$fp = null;
+		}
+		return;
+	}
+	if ($fp !== null) return;
+	$dir = dirname(__DIR__, 3) . '/private';
+	if (!is_dir($dir)) return;
+	$handle = @fopen($dir . '/content-save.lock', 'c');
+	if (!$handle) return;
+	for ($i = 0; $i < 100; $i++) {
+		if (flock($handle, LOCK_EX | LOCK_NB)) {
+			$fp = $handle;
+			return;
+		}
+		usleep(100000);
+	}
+	fclose($handle);
+}
+
 function admin_load_data() {
+	 admin_data_lock(true);
 	 return sl_admin_load_all();
  }
 
  function admin_save_data($data) {
-	 return sl_admin_save_all($data);
+	 admin_data_lock(true);
+	 try {
+		 return sl_admin_save_all($data);
+	 } finally {
+		 admin_data_lock(false);
+	 }
  }
 
 function admin_site_url() {
@@ -59,6 +111,11 @@ function admin_site_url() {
 	$basePath = rtrim(dirname(dirname($_SERVER['SCRIPT_NAME'])), '/');
 
 	return $protocol . '://' . $host . $basePath . '/';
+}
+
+function admin_item_url_path(string $type, array $item): string {
+	if (sl_effective_slug($item) === '') return '';
+	return sl_site_relative_path(admin_content_url($type, $item['slug'] ?? '', $item['custom_slug'] ?? '', $item['category'] ?? ''));
 }
 
 function admin_activity_action_label(string $action): string {

@@ -49,6 +49,8 @@ $maxWidth       = (int)($appSettings['max_width']        ?? 1920);
 $maxHeight      = (int)($appSettings['max_height']       ?? 1080);
 $quality        = (int)($appSettings['image_quality']    ?? 85);
 $webpConversion = (bool)($appSettings['convert_to_webp'] ?? true);
+$thumbWidth     = max(50, min(1000, (int)($appSettings['thumb_width']  ?? 300)));
+$thumbHeight    = max(50, min(1000, (int)($appSettings['thumb_height'] ?? 300)));
 $webpSupported  = function_exists('imagewebp');
 if (!$webpSupported) $webpConversion = false;
 
@@ -95,16 +97,51 @@ if (isset($_GET['scan'])) {
 	exit;
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['process_one'])) {
-	ignore_user_abort(true);
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_settings'])) {
 	header('Content-Type: application/json');
-	$_csrfToken = $_POST['csrf_token'] ?? (getallheaders()['X-CSRF-Token'] ?? '');
+	$_csrfToken = $_POST['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
 	if (!is_string($_csrfToken) || !hash_equals($_SESSION['csrf_token'], $_csrfToken)) {
 		http_response_code(403);
 		echo json_encode(['status' => 'error', 'message' => __t('auth_csrf_error')]);
 		exit;
 	}
-	echo json_encode(processOneFile($_POST['file_path'] ?? ''), JSON_UNESCAPED_UNICODE);
+	$cfg = [];
+	if (($raw = file_get_contents(dirname(__DIR__) . '/config.json')) !== false) {
+		$dec = json_decode($raw, true);
+		if (is_array($dec)) $cfg = $dec;
+	}
+	$cfg['max_width']       = max(100, min(4000, (int)($_POST['max_width'] ?? 1920)));
+	$cfg['max_height']      = max(100, min(4000, (int)($_POST['max_height'] ?? 1080)));
+	$cfg['image_quality']   = max(1, min(100, (int)($_POST['image_quality'] ?? 85)));
+	$cfg['convert_to_webp'] = !empty($_POST['convert_to_webp']);
+	$cfg['thumb_width']     = max(50, min(1000, (int)($_POST['thumb_width'] ?? 300)));
+	$cfg['thumb_height']    = max(50, min(1000, (int)($_POST['thumb_height'] ?? 300)));
+	if (!sl_admin_save_config($cfg)) {
+		echo json_encode(['status' => 'error', 'message' => __t('batch_settings_save_failed')]);
+		exit;
+	}
+	echo json_encode([
+		'status'          => 'ok',
+		'max_width'       => $cfg['max_width'],
+		'max_height'      => $cfg['max_height'],
+		'image_quality'   => $cfg['image_quality'],
+		'convert_to_webp' => $cfg['convert_to_webp'],
+		'thumb_width'     => $cfg['thumb_width'],
+		'thumb_height'    => $cfg['thumb_height'],
+	]);
+	exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['process_one'])) {
+	ignore_user_abort(true);
+	header('Content-Type: application/json');
+	$_csrfToken = $_POST['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
+	if (!is_string($_csrfToken) || !hash_equals($_SESSION['csrf_token'], $_csrfToken)) {
+		http_response_code(403);
+		echo json_encode(['status' => 'error', 'message' => __t('auth_csrf_error')]);
+		exit;
+	}
+	echo json_encode(processOneFile($_POST['file_path'] ?? '', !empty($_POST['thumbs_only'])), JSON_UNESCAPED_UNICODE);
 	exit;
 }
 
@@ -129,7 +166,52 @@ function scanImageFiles($dir, array &$files) {
 	}
 }
 
-function processOneFile($filePath) {
+function regenerate_thumbnail_file($realFile) {
+	global $thumbWidth, $thumbHeight, $quality;
+
+	$file = basename($realFile);
+	$info = @getimagesize($realFile);
+	if ($info === false) {
+		return ['status' => 'error', 'file' => $file, 'message' => __t('batch_thumb_failed')];
+	}
+
+	if ($info[0] <= $thumbWidth && $info[1] <= $thumbHeight) {
+		return ['status' => 'ok', 'file' => $file, 'original_size' => 0, 'optimized_size' => 0, 'thumb' => false];
+	}
+
+	$image = null;
+	switch ($info[2]) {
+		case IMAGETYPE_JPEG: $image = @imagecreatefromjpeg($realFile); break;
+		case IMAGETYPE_PNG:  $image = @imagecreatefrompng($realFile);  break;
+		case IMAGETYPE_GIF:  $image = @imagecreatefromgif($realFile);  break;
+		case IMAGETYPE_WEBP:
+			if (function_exists('imagecreatefromwebp')) $image = @imagecreatefromwebp($realFile);
+			break;
+	}
+	if (!$image) {
+		return ['status' => 'error', 'file' => $file, 'message' => __t('batch_thumb_failed')];
+	}
+
+	$thumbsDir = ensureThumbnailsDir(dirname($realFile));
+	if (!$thumbsDir) {
+		imagedestroy($image);
+		return ['status' => 'error', 'file' => $file, 'message' => __t('batch_thumb_failed')];
+	}
+
+	$target = $thumbsDir . '/thumb_' . $file;
+	$tmp    = $thumbsDir . '/tmp_' . $file;
+	$ok     = createThumbnail($image, $tmp, $thumbWidth, $thumbHeight, $info[2], $quality, false);
+	imagedestroy($image);
+
+	if (!$ok || !@rename($tmp, $target)) {
+		if (file_exists($tmp)) @unlink($tmp);
+		return ['status' => 'error', 'file' => $file, 'message' => __t('batch_thumb_failed')];
+	}
+
+	return ['status' => 'ok', 'file' => $file, 'original_size' => 0, 'optimized_size' => 0, 'thumb' => true];
+}
+
+function processOneFile($filePath, $thumbsOnly = false) {
 	global $maxWidth, $maxHeight, $quality, $webpConversion, $webpSupported, $baseDirAbs;
 
 	if (empty($filePath)) {
@@ -143,6 +225,10 @@ function processOneFile($filePath) {
 
 	if (strpos($realFile, $baseDirAbs . DIRECTORY_SEPARATOR) !== 0) {
 		return ['status' => 'error', 'file' => basename($filePath), 'message' => __t('batch_access_denied')];
+	}
+
+	if ($thumbsOnly) {
+		return regenerate_thumbnail_file($realFile);
 	}
 
 	$dir          = dirname($realFile);
@@ -221,28 +307,76 @@ $availableDirs = ($baseDirAbs !== false)
 	? array_merge([''], listDirectories($baseDirAbs))
 	: [''];
 $pageTitle = __t('image_optimizer');
-$extraHead = '<style>#processing-warning{display:none;background-color:var(--warning-soft);color:var(--warning-text);border:1px solid var(--warning);border-left:4px solid var(--warning);padding:12px 20px;border-radius:var(--radius-sm);margin-bottom:20px;font-size:1.1em;}</style>';
+$extraHead = '<style>#processing-warning{display:none;background-color:var(--warning-soft);color:var(--warning-text);border:1px solid var(--warning);border-left:4px solid var(--warning);padding:12px 20px;border-radius:var(--radius-sm);margin-bottom:20px;font-size:1.1em;}'
+	. '.opt-intro{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-md);padding:20px;margin-bottom:20px;}'
+	. '.opt-intro p{margin:0 0 6px;}.opt-intro p:last-child{margin:0;}'
+	. '.opt-settings{background:var(--surface);border:1px solid var(--border);border-left:4px solid var(--primary);border-radius:var(--radius-md);padding:20px;margin-bottom:24px;}'
+	. '.opt-settings-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:4px;}'
+	. '.opt-settings-head h3{margin:0;}'
+	. '.opt-settings-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:16px;margin:16px 0;}'
+	. '.opt-settings-grid .form-group{margin:0;}'
+	. '.opt-settings-grid input[type=number]{width:100%;}'
+	. '.opt-range{display:flex;align-items:center;gap:10px;}'
+	. '.opt-range input[type=range]{flex:1;min-width:0;padding:0;}'
+	. '#opt-quality-value{color:var(--primary);font-size:1.2em;font-weight:500;padding:3px 6px;border:1px solid var(--border);border-radius:var(--radius-sm);min-width:2.6em;text-align:center;}'
+	. '.opt-settings-foot{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:4px;}'
+	. '#opt-settings-status{font-size:.9em;color:var(--text-muted);}'
+	. '#opt-settings-status.ok{color:var(--success-text,var(--primary));}'
+	. '#opt-settings-status.err{color:var(--danger-text,var(--danger));}</style>';
 
 ob_start();
 ?>
 
 	<div id="processing-warning">
-		⚠️ <?php _e('batch_do_not_close'); ?>
+		⚠️ <span id="processing-warning-text"><?php _e('batch_do_not_close'); ?></span>
 	</div>
 
-	<div class="form-group" style="background-color:var(--surface);border:1px solid var(--border);border-radius:var(--radius-md);padding:20px;">
+	<div class="opt-intro">
 		<p><?php _e('batch_description'); ?></p>
-		<p><b><?php _e('batch_current_settings'); ?></b></p>
-		<ul>
-			<li><?php _e('batch_setting_resolution'); ?> <?php echo $maxWidth . 'x' . $maxHeight; ?></li>
-			<li><?php _e('batch_setting_quality'); ?> <?php echo $quality; ?>%</li>
-			<li><?php _e('batch_setting_webp'); ?> <?php echo $webpConversion ? __t('batch_webp_enabled') : __t('batch_webp_disabled'); ?></li>
-		</ul>
-		<?php if (!$webpSupported && $webpConversion): ?>
+	</div>
+
+	<div class="opt-settings" id="opt-settings">
+		<div class="opt-settings-head">
+			<h3><?php _e('batch_settings_title'); ?></h3>
+			<a href="index.php?action=settings&tab=images" class="btn btn-outline btn-sm"><?php _e('settings'); ?></a>
+		</div>
+		<p class="help-text"><?php _e('batch_settings_hint'); ?></p>
+		<?php if (!$webpSupported && !empty($appSettings['convert_to_webp'])): ?>
 			<p class="message error"><?php _e('batch_webp_not_supported'); ?></p>
 		<?php endif; ?>
-		<p><strong><?php _e('note'); ?></strong> <?php _e('batch_settings_note'); ?>
-		   <a href="index.php?action=settings&tab=images"><?php _e('settings'); ?></a>.</p>
+		<div class="opt-settings-grid">
+			<div class="form-group">
+				<label for="opt-max-width"><?php _e('max_width'); ?></label>
+				<input type="number" id="opt-max-width" value="<?php echo (int)$maxWidth; ?>" min="100" max="4000">
+			</div>
+			<div class="form-group">
+				<label for="opt-max-height"><?php _e('max_height'); ?></label>
+				<input type="number" id="opt-max-height" value="<?php echo (int)$maxHeight; ?>" min="100" max="4000">
+			</div>
+			<div class="form-group">
+				<label for="opt-quality"><?php _e('image_quality'); ?></label>
+				<div class="opt-range">
+					<input type="range" id="opt-quality" value="<?php echo (int)$quality; ?>" min="1" max="100">
+					<span id="opt-quality-value"><?php echo (int)$quality; ?></span>
+				</div>
+			</div>
+			<div class="form-group">
+				<label for="opt-thumb-width"><?php _e('thumb_width'); ?></label>
+				<input type="number" id="opt-thumb-width" value="<?php echo (int)$thumbWidth; ?>" min="50" max="1000">
+			</div>
+			<div class="form-group">
+				<label for="opt-thumb-height"><?php _e('thumb_height'); ?></label>
+				<input type="number" id="opt-thumb-height" value="<?php echo (int)$thumbHeight; ?>" min="50" max="1000">
+			</div>
+		</div>
+		<label class="checkbox-label">
+			<input type="checkbox" id="opt-webp" <?php echo ($appSettings['convert_to_webp'] ?? true) ? 'checked' : ''; ?>>
+			<?php _e('convert_to_webp'); ?>
+		</label>
+		<div class="opt-settings-foot">
+			<button type="button" id="opt-settings-save" class="btn btn-outline"><?php _e('batch_settings_save'); ?></button>
+			<span id="opt-settings-status" role="status"></span>
+		</div>
 	</div>
 
 	<form id="optimize-form" method="post" action="">
@@ -257,20 +391,27 @@ ob_start();
 			</select>
 		</div>
 		<div class="form-group">
+			<label class="checkbox-label">
+				<input type="checkbox" id="thumbs-only" name="thumbs_only" value="1">
+				<?php _e('batch_thumbs_only_label'); ?>
+			</label>
+			<p class="help-text"><?php _e('batch_thumbs_only_help'); ?> (<span id="opt-thumb-size-hint"><?php echo $thumbWidth . 'x' . $thumbHeight; ?></span>)</p>
+		</div>
+		<div class="form-group">
 			<button type="submit" name="optimize" id="start-optimization" class="btn btn-primary">
 				<?php _e('batch_start_btn'); ?>
 			</button>
 		</div>
 	</form>
 	<div class="progress-container" id="progress-container" style="display:none;">
-		<h3><?php _e('batch_progress_heading'); ?></h3>
+		<h3 id="progress-heading"><?php _e('batch_progress_heading'); ?></h3>
 		<div class="progress-bar">
 			<div class="progress-fill" id="progress-fill" style="width:0%"></div>
 		</div>
 		<div class="current-status" id="current-status"><?php _e('batch_starting'); ?></div>
 	</div>
 	<div class="progress-container" id="optimization-results" style="display:none;">
-		<h3><?php _e('batch_results_heading'); ?></h3>
+		<h3 id="results-heading"><?php _e('batch_results_heading'); ?></h3>
 		<div class="stats-grid">
 			<div class="stat-card">
 				<h4><?php _e('batch_stat_processed'); ?></h4>
@@ -280,24 +421,24 @@ ob_start();
 				<h4><?php _e('batch_stat_errors'); ?></h4>
 				<div class="stat-value" id="stat-errors">0</div>
 			</div>
-			<div class="stat-card">
+			<div class="stat-card batch-size-stat">
 				<h4><?php _e('batch_stat_space_saved'); ?></h4>
 				<div class="stat-value" id="stat-saved">0 B</div>
 			</div>
-			<div class="stat-card">
+			<div class="stat-card batch-size-stat">
 				<h4><?php _e('batch_stat_reduction'); ?></h4>
 				<div class="stat-value" id="stat-reduction">0%</div>
 			</div>
-			<div class="stat-card">
+			<div class="stat-card batch-size-stat">
 				<h4><?php _e('batch_stat_original_size'); ?></h4>
 				<div class="stat-value" id="stat-original">0 B</div>
 			</div>
-			<div class="stat-card">
+			<div class="stat-card batch-size-stat">
 				<h4><?php _e('batch_stat_optimized_size'); ?></h4>
 				<div class="stat-value" id="stat-optimized">0 B</div>
 			</div>
 			<?php if ($webpConversion && $webpSupported): ?>
-			<div class="stat-card">
+			<div class="stat-card batch-size-stat">
 				<h4><?php _e('batch_stat_webp'); ?></h4>
 				<div class="stat-value" id="stat-webp">0</div>
 			</div>

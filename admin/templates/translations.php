@@ -7,13 +7,15 @@ if (!defined('INCLUDED')) {
 
 $appSettings = isset($appSettings) ? $appSettings : admin_load_config();
 
-$scope  = ($_GET['scope']  ?? 'front') === 'admin' ? 'admin' : 'front';
+$themeLangDir = admin_theme_lang_dir();
+$scope  = in_array($_GET['scope'] ?? '', ['admin', 'theme'], true) ? $_GET['scope'] : 'front';
+if ($scope === 'theme' && $themeLangDir === '') $scope = 'front';
 $locale = preg_match('/^[a-z]{2}(_[A-Z]{2})?$/', $_GET['locale'] ?? '')
 	? $_GET['locale']
 	: ($appSettings['active_language'] ?? 'en');
 
 $_root = dirname(dirname(__DIR__));
-$_scopeDir = $scope === 'admin' ? $_root . '/lang/admin/' : $_root . '/lang/front/';
+$_scopeDir = $scope === 'theme' ? $themeLangDir : ($scope === 'admin' ? $_root . '/lang/admin/' : $_root . '/lang/front/');
 $availableLocales = [];
 if (is_dir($_scopeDir)) {
 	foreach (glob($_scopeDir . '*.json') as $_f) {
@@ -61,6 +63,9 @@ if (is_dir($_scopeDir)) {
 			<select id="trl-scope" class="form-control">
 				<option value="front"<?php echo $scope === 'front' ? ' selected' : ''; ?>><?php _e('translations_scope_front'); ?></option>
 				<option value="admin"<?php echo $scope === 'admin' ? ' selected' : ''; ?>><?php _e('translations_scope_admin'); ?></option>
+				<?php if ($themeLangDir !== ''): ?>
+				<option value="theme"<?php echo $scope === 'theme' ? ' selected' : ''; ?>><?php _e('translations_scope_theme'); ?></option>
+				<?php endif; ?>
 			</select>
 		</div>
 
@@ -85,7 +90,13 @@ if (is_dir($_scopeDir)) {
 
 <!-- ══════════════════ Filter + stats bar ══════════════════ -->
 <div class="trl-statusbar">
-	<input type="search" id="trl-filter" class="form-control" placeholder="<?php echo hsc(__t('translations_filter_placeholder')); ?>" autocomplete="off">
+	<div class="search-field" id="trl-filter-wrap"><?php echo admin_icon('search', '', 16, 'admin-icon search-field-icon'); ?><input type="search" id="trl-filter" class="form-control" placeholder="<?php echo hsc(__t('translations_filter_placeholder')); ?>" autocomplete="off"></div>
+	<select id="trl-filter-mode" class="form-control trl-select" aria-label="<?php echo hsc(__t('translations_filter_all')); ?>">
+		<option value="all"><?php _e('translations_filter_all'); ?></option>
+		<option value="missing"><?php _e('translations_filter_missing'); ?></option>
+		<option value="dirty"><?php _e('translations_filter_dirty'); ?></option>
+	</select>
+	<select id="trl-filter-prefix" class="form-control trl-select" aria-label="<?php echo hsc(__t('translations_filter_prefix_all')); ?>" hidden></select>
 	<div class="trl-stats">
 		<span class="trl-stat trl-stat--total">
 			<strong id="trl-stat-total">0</strong> <?php _e('translations_stat_total'); ?>
@@ -100,22 +111,23 @@ if (is_dir($_scopeDir)) {
 </div>
 
 <!-- ══════════════════ Editable table ══════════════════ -->
+<div class="trl-pager" id="trl-pager-top"></div>
 <div class="table-wrap trl-table-wrap">
 	<table class="trl-table">
 		<thead>
 			<tr>
-				<th class="trl-col-key"><?php _e('translations_col_key'); ?></th>
 				<th class="trl-col-ref"><?php _e('translations_col_reference'); ?></th>
 				<th class="trl-col-val"><?php _e('translations_col_value'); ?></th>
 			</tr>
 		</thead>
 		<tbody id="trl-tbody">
 			<tr class="trl-row-empty">
-				<td colspan="3" class="trl-empty-state"><?php _e('translations_loading'); ?></td>
+				<td colspan="2" class="trl-empty-state"><?php _e('translations_loading'); ?></td>
 			</tr>
 		</tbody>
 	</table>
 </div>
+<div class="trl-pager trl-pager--bottom" id="trl-pager-bottom"></div>
 
 <!-- ══════════════════ Sticky save bar ══════════════════ -->
 <div class="trl-savebar" id="trl-savebar">
@@ -156,7 +168,7 @@ if (is_dir($_scopeDir)) {
 				<p class="help-text"><?php _e('translations_new_label_help'); ?></p>
 			</div>
 
-			<div class="form-group">
+			<div class="form-group"<?php echo $scope === 'theme' ? ' hidden' : ''; ?>>
 				<label class="checkbox-label">
 					<input type="checkbox" id="trl-new-both-scopes" checked>
 					<?php _e('translations_new_both_scopes'); ?>
@@ -182,27 +194,32 @@ if (is_dir($_scopeDir)) {
 .trl-toolbar-group select { width: 100%; }
 .trl-toolbar-group--actions { margin-left: auto; align-self: flex-end; flex-direction: row; }
 .trl-statusbar { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 12px 16px; margin-bottom: 14px; margin-top: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); }
-.trl-statusbar #trl-filter { flex: 1; min-width: 220px; max-width: 420px; }
+.trl-statusbar #trl-filter-wrap { flex: 1; min-width: 220px; max-width: 420px; }
 .trl-stats { display: flex; gap: 18px; flex-wrap: wrap; font-size: .85em; }
 .trl-stat { color: var(--text-muted); }
 .trl-stat strong { color: var(--text); font-weight: 700; }
 .trl-stat--missing strong { color: var(--warning-text); }
 .trl-stat--dirty strong { color: var(--primary-text); }
-.trl-table-wrap { margin-bottom: 100px; }
+.trl-select { width: auto; min-width: 160px; max-width: 240px; }
+.trl-pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; font-size: .88em; color: var(--text-muted); }
+.trl-pager--bottom { margin: 12px 0 100px; }
+.trl-pager:empty { display: none; }
+.trl-pager-nav, .trl-pager-size { display: flex; align-items: center; gap: 6px; }
+.trl-pager-size select { width: auto; }
+.trl-table-wrap { margin-bottom: 0; }
 .trl-table { table-layout: fixed; }
-.trl-table .trl-col-key { width: 24%; }
-.trl-table .trl-col-ref { width: 32%; }
-.trl-table .trl-col-val { width: 44%; }
-.trl-table td { vertical-align: top; }
-.trl-key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .82em; color: var(--text-muted); word-break: break-all; }
-.trl-ref { color: var(--text-faint); font-size: .9em; white-space: pre-wrap; word-break: break-word; }
-.trl-input { width: 100%; min-height: 38px; padding: 7px 10px; resize: vertical; font-family: inherit; font-size: .92em; line-height: 1.45; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); transition: border-color var(--transition), box-shadow var(--transition); }
+.trl-table .trl-col-ref { width: 40%; }
+.trl-table .trl-col-val { width: 60%; }
+.trl-table td { vertical-align: top; padding-top: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.trl-table td:first-child { border-right: 1px solid var(--border); background: var(--surface-2); }
+.trl-key { display: inline-block; margin-top: 8px; padding: 2px 7px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .78em; color: var(--text-muted); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); word-break: break-all; }
+.trl-ref { color: var(--text); font-size: .95em; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+.trl-input { width: 100%; min-height: 38px; padding: 7px 10px; resize: vertical; font-family: inherit; font-size: .95em; line-height: 1.5; color: var(--text); background: var(--surface); border: 1px solid var(--text-faint); border-radius: var(--radius-sm); transition: border-color var(--transition), box-shadow var(--transition); }
 .trl-input:focus { outline: none; border-color: var(--primary); box-shadow: var(--focus-ring); }
 .trl-row--missing .trl-input { border-color: var(--warning); background: var(--warning-soft); }
 .trl-row--dirty .trl-input { border-color: var(--primary); background: var(--primary-soft); }
 .trl-row--placeholder-warn .trl-input { border-color: var(--danger); }
 .trl-placeholder-warn { display: block; margin-top: 4px; font-size: .75em; color: var(--danger-text); }
-.trl-row-hidden { display: none; }
 .trl-empty-state { padding: 40px 16px; text-align: center; color: var(--text-faint); }
 .trl-savebar { position: fixed; bottom: 0; left: var(--sidebar-width-expanded); right: 0; z-index: 80; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 32px; background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(8px); border-top: 1px solid var(--border); box-shadow: 0 -4px 14px rgba(16, 24, 40, .08); transition: left var(--sidebar-transition, .2s ease); }
 .trl-savebar-info { color: var(--text-muted); font-size: .9em; }
@@ -220,7 +237,7 @@ body.sidebar-collapsed .trl-savebar, .sidebar-collapsed .trl-savebar { left: var
 @media (max-width: 768px) {
   .trl-savebar { left: 0; padding: 10px 14px; flex-wrap: wrap; }
   .trl-toolbar-group--actions { margin-left: 0; width: 100%; }
-  .trl-table .trl-col-key, .trl-table .trl-col-ref, .trl-table .trl-col-val { width: auto; }
+  .trl-table .trl-col-ref, .trl-table .trl-col-val { width: auto; }
 }
 </style>
 
@@ -238,6 +255,13 @@ body.sidebar-collapsed .trl-savebar, .sidebar-collapsed .trl-savebar { left: var
 		'saveSuccess'     => __t('translations_save_success'),
 		'createSuccess'   => __t('translations_create_success'),
 		'alreadyExists'   => __t('translations_already_exists'),
+		'prefixAll'       => __t('translations_filter_prefix_all'),
+		'perPage'         => __t('translations_per_page'),
+		'pagePrev'        => __t('translations_page_prev'),
+		'pageNext'        => __t('translations_page_next'),
+		'pageOf'          => __t('translations_page_of'),
+		'range'           => __t('translations_range'),
+		'noMatch'         => __t('translations_no_match'),
 	],
 	'scope'  => $scope,
 	'locale' => $locale,

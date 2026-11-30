@@ -364,6 +364,30 @@ $socialLinks = isset($appSettings['footer_social_links']) && is_array($appSettin
 					</div>
 				</div>
 
+				<div class="site-settings-section">
+					<h3><?php _e('display_defaults_title'); ?></h3>
+					<div class="form-group">
+						<?php
+						$_ddSaved = is_array($appSettings['display_defaults'] ?? null) ? $appSettings['display_defaults'] : [];
+						$_ddFields = [
+							'show_featured_image' => ['show_featured_image', false],
+							'show_date'           => ['show_date', false],
+							'show_title'          => ['show_title_on_page', false],
+							'show_on_homepage'    => ['show_on_homepage', true],
+							'show_related_items'  => ['show_related_items', false],
+						];
+						foreach ($_ddFields as $_ddKey => [$_ddLabel, $_ddDefault]):
+						?>
+						<div>
+							<label class="checkbox-label">
+								<input type="checkbox" name="display_defaults[<?php echo $_ddKey; ?>]" value="1" <?php echo ($_ddSaved[$_ddKey] ?? $_ddDefault) ? 'checked' : ''; ?>>
+								<?php _e($_ddLabel); ?>
+							</label>
+						</div>
+						<?php endforeach; ?>
+						<p class="help-text"><?php _e('display_defaults_help'); ?></p>
+					</div>
+				</div>
 			</div>
 
 			<!-- ══════════════════════ SEO TAB ══════════════════════ -->
@@ -415,7 +439,11 @@ $socialLinks = isset($appSettings['footer_social_links']) && is_array($appSettin
 							<input type="checkbox" name="enable_seo" <?php echo $appSettings['enable_seo'] ? 'checked' : ''; ?>>
 							<?php _e('enable_seo'); ?>
 						</label>
-					<p class="help-text"><?php _e('seo_help_text'); ?></p>
+						<p class="help-text"><?php _e('seo_help_text'); ?></p>
+						<label class="checkbox-label">
+							<input type="checkbox" name="auto_slug_redirects" <?php echo !empty($appSettings['auto_slug_redirects']) ? 'checked' : ''; ?>>
+							<?php _e('slug_redirects_enable'); ?>
+						</label>
 					<div class="form-group">
 						<label for="default_meta_title"><?php _e('default_meta_title_label'); ?>:</label>
 						<input type="text" id="default_meta_title" name="default_meta_title" value="<?php echo hsc($appSettings['default_meta_title']); ?>">

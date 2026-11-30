@@ -418,6 +418,10 @@ $showSummaryField = $contentType === 'article' || ($_editTypeDef !== null && emp
 									<input type="url" id="canonical_url" name="canonical_url" form="content-form" value="<?php echo hsc($editItem['canonical_url'] ?? ''); ?>">
 								</div>
 								<div class="form-group">
+									<label class="checkbox-label"><input type="checkbox" name="noindex" form="content-form" <?php echo !empty($editItem['noindex']) ? 'checked' : ''; ?>><?php _e('noindex_label'); ?></label>
+									<small class="help-text"><?php _e('noindex_help'); ?></small>
+								</div>
+								<div class="form-group">
 									<label for="schema_type"><?php _e('schema_type'); ?></label>
 									<select id="schema_type" name="schema_type" form="content-form">
 										<option value=""><?php _e('none'); ?></option>

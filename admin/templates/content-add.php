@@ -10,6 +10,11 @@ $selectedType = isset($_GET['type']) && in_array($_GET['type'], $contentTypes) ?
 $defaultEditor = ($appSettings['default_editor'] ?? 'html') === 'markdown' ? 'markdown' : 'html';
 $_selectedTypeDef = sl_content_type($selectedType);
 $showSummaryField = $selectedType === 'article' || ($_selectedTypeDef !== null && empty($_selectedTypeDef['built_in']));
+$_dispDefaults = array_merge(
+	['show_featured_image' => false, 'show_date' => false, 'show_title' => false, 'show_on_homepage' => true, 'show_related_items' => false],
+	is_array($appSettings['display_defaults'] ?? null) ? $appSettings['display_defaults'] : []
+);
+$_dispChecked = static fn(string $k): bool => isset($_SESSION['form_data']) ? !empty($_SESSION['form_data'][$k]) : !empty($_dispDefaults[$k]);
 ?>
 
 			<div class="editor-layout" id="editor-layout">
@@ -277,11 +282,11 @@ $showSummaryField = $selectedType === 'article' || ($_selectedTypeDef !== null &
 				<h3 class="panel-header"><span class="toggle-icon">▼</span> <?php _e('display_options'); ?></h3>
 				<div class="panel-content">
 								<div class="checkbox-group">
-				  <label class="checkbox-label"><input type="checkbox" name="show_featured_image" form="content-form" <?php echo isset($_SESSION['form_data']['show_featured_image']) && $_SESSION['form_data']['show_featured_image'] ? 'checked' : ''; ?>><?php _e('show_featured_image'); ?></label>
-				 <label class="checkbox-label"><input type="checkbox" name="show_date" form="content-form" <?php echo isset($_SESSION['form_data']['show_date']) && $_SESSION['form_data']['show_date'] ? 'checked' : ''; ?>><?php _e('show_date'); ?></label>
-				<label class="checkbox-label"><input type="checkbox" name="show_title" form="content-form" <?php echo isset($_SESSION['form_data']['show_title']) && $_SESSION['form_data']['show_title'] ? 'checked' : ''; ?>><?php _e('show_title_on_page'); ?></label>
+				  <label class="checkbox-label"><input type="checkbox" name="show_featured_image" form="content-form" <?php echo $_dispChecked('show_featured_image') ? 'checked' : ''; ?>><?php _e('show_featured_image'); ?></label>
+				 <label class="checkbox-label"><input type="checkbox" name="show_date" form="content-form" <?php echo $_dispChecked('show_date') ? 'checked' : ''; ?>><?php _e('show_date'); ?></label>
+				<label class="checkbox-label"><input type="checkbox" name="show_title" form="content-form" <?php echo $_dispChecked('show_title') ? 'checked' : ''; ?>><?php _e('show_title_on_page'); ?></label>
 				 <?php if ($selectedType === 'article' || $selectedType === 'project'): ?>
-				  <label class="checkbox-label"><input type="checkbox" name="show_on_homepage" form="content-form" checked><?php _e('show_on_homepage'); ?></label>
+				  <label class="checkbox-label"><input type="checkbox" name="show_on_homepage" form="content-form" <?php echo $_dispChecked('show_on_homepage') ? 'checked' : ''; ?>><?php _e('show_on_homepage'); ?></label>
 				   <?php endif; ?>
 				    <label class="checkbox-label">
 										<input type="checkbox" name="show_in_menu" form="content-form" id="show_in_menu">
@@ -321,7 +326,7 @@ $showSummaryField = $selectedType === 'article' || ($_selectedTypeDef !== null &
 				<h3 class="panel-header"><span class="toggle-icon">▶</span> <?php _e('related_content'); ?></h3>
 				   <div class="panel-content panel-collapsible" style="display:none;opacity:0;max-height:0">
 				    <label class="checkbox-label" style="margin-bottom:10px;">
-						<input type="checkbox" name="show_related_items" form="content-form">
+						<input type="checkbox" name="show_related_items" form="content-form" <?php echo $_dispChecked('show_related_items') ? 'checked' : ''; ?>>
 						<?php _e('show_related_items'); ?>
 					</label>
 				    <div class="ip-picker" style="margin-top:10px;">
@@ -367,6 +372,10 @@ $showSummaryField = $selectedType === 'article' || ($_selectedTypeDef !== null &
 				 <label for="canonical_url"><?php _e('canonical_url'); ?></label>
 				 <input type="url" id="canonical_url" name="canonical_url" form="content-form"
 				  value="<?php echo isset($_SESSION['form_data']['canonical_url']) ? hsc($_SESSION['form_data']['canonical_url']) : ''; ?>">
+				</div>
+				<div class="form-group">
+				 <label class="checkbox-label"><input type="checkbox" name="noindex" form="content-form" <?php echo !empty($_SESSION['form_data']['noindex']) ? 'checked' : ''; ?>><?php _e('noindex_label'); ?></label>
+				 <small class="help-text"><?php _e('noindex_help'); ?></small>
 				</div>
 				<div class="form-group">
 				 <label for="schema_type"><?php _e('schema_type'); ?></label>

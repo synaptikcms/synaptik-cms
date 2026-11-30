@@ -19,8 +19,12 @@ if (!admin_is_admin()) {
 
 header('Content-Type: application/json');
 
+function trl_parse_scope($value): string {
+	return in_array($value, ['admin', 'theme'], true) ? $value : 'front';
+}
+
 $op    = $_GET['op'] ?? '';
-$scope = ($_GET['scope'] ?? '') === 'admin' ? 'admin' : 'front';
+$scope = trl_parse_scope($_GET['scope'] ?? '');
 
 // ── Path helpers ────────────────────────────────────────────────────────────
 $CMS_ROOT = dirname(__DIR__);
@@ -32,7 +36,19 @@ $LANG_ADMIN = $CMS_ROOT . '/lang/admin/';
  */
 function trl_scope_dir(string $scope): string {
 	global $LANG_FRONT, $LANG_ADMIN;
+	if ($scope === 'theme') return admin_theme_lang_dir();
 	return $scope === 'admin' ? $LANG_ADMIN : $LANG_FRONT;
+}
+
+function trl_require_scope(string $scope): void {
+	if (trl_scope_dir($scope) !== '') return;
+	http_response_code(404);
+	echo json_encode(['ok' => false, 'error' => 'theme_no_lang']);
+	exit;
+}
+
+function trl_string($value): string {
+	return is_string($value) ? $value : '';
 }
 
 function trl_valid_locale(string $code): bool {
@@ -40,14 +56,18 @@ function trl_valid_locale(string $code): bool {
 }
 
 function trl_read_locale(string $scope, string $locale): array {
-	$path = trl_scope_dir($scope) . $locale . '.json';
+	$dir = trl_scope_dir($scope);
+	if ($dir === '') return [];
+	$path = $dir . $locale . '.json';
 	if (!is_file($path)) return [];
 	$decoded = json_decode(file_get_contents($path), true);
 	return is_array($decoded) ? $decoded : [];
 }
 
 function trl_write_locale(string $scope, string $locale, array $data): bool {
-	$path    = trl_scope_dir($scope) . $locale . '.json';
+	$dir = trl_scope_dir($scope);
+	if ($dir === '') return false;
+	$path    = $dir . $locale . '.json';
 	$tmpPath = $path . '.tmp.' . getmypid();
 
 	$json = json_encode(
@@ -69,6 +89,7 @@ function trl_write_locale(string $scope, string $locale, array $data): bool {
 
 function trl_purge_cache_file(string $scope, string $locale): void {
 	global $CMS_ROOT;
+	if ($scope === 'theme') return;
 	$cacheFile = $CMS_ROOT . '/cache/lang/' . ($scope === 'admin' ? 'admin' : 'front') . '/' . $locale . '.php';
 	if (is_file($cacheFile)) {
 		@unlink($cacheFile);
@@ -86,7 +107,8 @@ function trl_placeholder_sig(string $s): string {
 }
 
 if ($op === 'load') {
-	$locale = $_GET['locale'] ?? '';
+	trl_require_scope($scope);
+	$locale = trl_string($_GET['locale'] ?? '');
 	if (!trl_valid_locale($locale)) {
 		http_response_code(400);
 		echo json_encode(['ok' => false, 'error' => 'invalid_locale']);
@@ -136,8 +158,9 @@ if ($op === 'save') {
 		exit;
 	}
 
-	$scope  = ($payload['scope']  ?? '') === 'admin' ? 'admin' : 'front';
-	$locale = $payload['locale'] ?? '';
+	$scope  = trl_parse_scope($payload['scope'] ?? '');
+	trl_require_scope($scope);
+	$locale = trl_string($payload['locale'] ?? '');
 	if (!trl_valid_locale($locale)) {
 		http_response_code(400);
 		echo json_encode(['ok' => false, 'error' => 'invalid_locale']);
@@ -233,7 +256,7 @@ if ($op === 'create') {
 		exit;
 	}
 
-	$locale = $payload['locale'] ?? '';
+	$locale = trl_string($payload['locale'] ?? '');
 	$label  = trim((string)($payload['label'] ?? ''));
 	$both   = !empty($payload['both_scopes']);
 
@@ -253,8 +276,10 @@ if ($op === 'create') {
 		exit;
 	}
 
+	$scope = trl_parse_scope($_GET['scope'] ?? '');
+	trl_require_scope($scope);
 	$created = [];
-	$scopes  = $both ? ['front', 'admin'] : [$scope];
+	$scopes  = ($both && $scope !== 'theme') ? ['front', 'admin'] : [$scope];
 
 	foreach ($scopes as $sc) {
 		$dest = trl_scope_dir($sc) . $locale . '.json';

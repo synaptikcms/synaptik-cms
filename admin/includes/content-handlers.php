@@ -120,6 +120,12 @@ function handleContentEdit() {
 
 	$data[$contentType][$index] = $updatedItem;
 	saveData($data);
+	if (!empty(admin_load_config()['auto_slug_redirects']) && ($existingItem['status'] ?? 'published') === 'published' && $status === 'published') {
+		sl_admin_record_slug_redirect(
+			admin_item_url_path($contentType, $existingItem),
+			admin_item_url_path($contentType, $updatedItem)
+		);
+	}
 	if (($existingItem['status'] ?? '') === 'published' || $status === 'published') sm_regenerate();
 
 	// saveData() keeps the item under its existing on-disk filename whenever that
@@ -198,7 +204,7 @@ function handleImageUpload($file, $contentType) {
 	$imageFileType = strtolower(pathinfo($targetFile, PATHINFO_EXTENSION));
 	$allowedTypes = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
 	
-	if (in_array($imageFileType, $allowedTypes)) {
+	if (in_array($imageFileType, $allowedTypes, true) && @getimagesize($file['tmp_name']) !== false) {
 		if (move_uploaded_file($file['tmp_name'], $targetFile)) {
 			// Return relative path for database
 			return 'files/' . $contentType . 's/featured_images/' . $fileName;

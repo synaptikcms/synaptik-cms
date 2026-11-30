@@ -3,8 +3,7 @@ require_once __DIR__ . '/includes/session-config.php';
 session_start();
 require_once 'includes/admin-functions.php';
 if (!admin_is_logged_in()) {
-	header('Location: auth.php');
-	exit;
+	admin_redirect_to_login();
 }
 if (empty($_SESSION['csrf_token'])) {
 	$_SESSION['csrf_token'] = bin2hex(random_bytes(32));
@@ -20,11 +19,7 @@ if (isset($_SESSION['error'])) {
 	unset($_SESSION['error']);
 }
 
-$action      = $_GET['action'] ?? '';
-$contentType = $_GET['type']   ?? '';
-
 require_once 'image-optimization.php';
-require_once 'progress-helpers.php';
 require_once '../core/data-functions.php';
 require_once '../core/core-functions.php';
 
@@ -71,6 +66,18 @@ $allowedTypes = [
 	'mp4', 'webm', 'ogv', 'mov',
 	'zip', 'rar', '7z', 'tar', 'gz',
 	'csv', 'json', 'xml',
+];
+
+$postMaxRaw     = trim((string)ini_get('post_max_size'));
+$postMaxBytes   = (int)$postMaxRaw * match (strtolower(substr($postMaxRaw, -1))) {
+	'g' => 1073741824,
+	'm' => 1048576,
+	'k' => 1024,
+	default => 1,
+};
+$uploadLimits   = [
+	'maxFiles' => max(1, (int)ini_get('max_file_uploads')),
+	'maxBytes' => $postMaxBytes > 0 ? (int)floor($postMaxBytes * 0.9) : 0,
 ];
 
 // SSE stream endpoint
@@ -221,7 +228,8 @@ if (isset($_FILES['upload_files'])) {
 		if ($_FILES['upload_files']['error'][$i] === UPLOAD_ERR_NO_FILE) { continue; }
 		if ($_FILES['upload_files']['error'][$i] !== UPLOAD_ERR_OK)      { $errorCount++; continue; }
 
-		$fileName   = preg_replace('/[^\w\._]+/', '_', basename($_FILES['upload_files']['name'][$i]));
+		$fileName   = admin_safe_upload_name(preg_replace('/[^\w\._]+/', '_', basename($_FILES['upload_files']['name'][$i])));
+		if ($fileName === '') { $errorCount++; continue; }
 		$targetFile = rtrim($fullPath, '/') . '/' . $fileName;
 		$fileId     = 'file_' . time() . '_' . $i . '_' . mt_rand(1000, 9999);
 		$fileType   = strtolower(pathinfo($targetFile, PATHINFO_EXTENSION));
@@ -232,6 +240,8 @@ if (isset($_FILES['upload_files'])) {
 		$shouldOptimize = $isImage && $imageOptimizationEnabled;
 		$doWebPConversion = $isImage && $webpConversion && $webpSupported && $fileType !== 'webp';
 		$tempFile       = $fullPath . '/temp_' . $fileName;
+
+		if ($isImage && @getimagesize($_FILES['upload_files']['tmp_name'][$i]) === false) { $errorCount++; continue; }
 
 		if (move_uploaded_file($_FILES['upload_files']['tmp_name'][$i], $tempFile)) {
 			$originalSize = filesize($tempFile);
@@ -316,13 +326,14 @@ if (isset($_POST['create_folder']) && !empty($_POST['folder_name'])) {
 
 // Single file deletion
 if (isset($_POST['delete_file']) && !empty($_POST['delete_file'])) {
-	if (!isset($_POST['csrf_token']) || $_POST['csrf_token'] !== $_SESSION['csrf_token']) {
+	if (!is_string($_POST['csrf_token'] ?? null) || !hash_equals($_SESSION['csrf_token'], $_POST['csrf_token'])) {
 		$_SESSION['error'] = __t('auth_csrf_error');
 		header('Location: file-manager.php?path=' . urlencode($currentPath));
 		exit;
 	}
 	$fileToDelete = rtrim($fullPath, '/') . '/' . $_POST['delete_file'];
-	if (strpos(realpath($fileToDelete), realpath($baseUploadPath)) === 0
+	if (is_string($_POST['delete_file']) && basename($_POST['delete_file'])[0] !== '.'
+		&& strpos((string)realpath($fileToDelete), realpath($baseUploadPath)) === 0
 		&& file_exists($fileToDelete) && is_file($fileToDelete)) {
 		if (unlink($fileToDelete)) {
 			$_SESSION['message'] = __t('fm_file_deleted');
@@ -341,7 +352,7 @@ if (isset($_POST['batch_delete']) && (
 	(isset($_POST['selected_files']) && is_array($_POST['selected_files'])) ||
 	(isset($_POST['items_to_delete']) && !empty($_POST['items_to_delete']))
 )) {
-	if (!isset($_POST['csrf_token']) || $_POST['csrf_token'] !== $_SESSION['csrf_token']) {
+	if (!is_string($_POST['csrf_token'] ?? null) || !hash_equals($_SESSION['csrf_token'], $_POST['csrf_token'])) {
 		if (!empty($_SERVER['HTTP_X_REQUESTED_WITH'])) {
 			header('Content-Type: application/json');
 			echo json_encode(['success' => false, 'message' => __t('auth_csrf_error')]);
@@ -357,7 +368,8 @@ if (isset($_POST['batch_delete']) && (
 	if (isset($_POST['selected_files']) && is_array($_POST['selected_files'])) {
 		foreach ($_POST['selected_files'] as $file) {
 			$fileToDelete = rtrim($fullPath, '/') . '/' . $file;
-			if (strpos(realpath($fileToDelete), realpath($baseUploadPath)) === 0
+			if (is_string($file) && $file !== '' && basename($file)[0] !== '.'
+				&& strpos((string)realpath($fileToDelete), realpath($baseUploadPath)) === 0
 				&& file_exists($fileToDelete) && is_file($fileToDelete)) {
 				unlink($fileToDelete) ? $successCount++ : $errorCount++;
 			} else {
@@ -369,9 +381,9 @@ if (isset($_POST['batch_delete']) && (
 		foreach ($itemsToDelete as $item) {
 			$itemType = $item['type'] ?? '';
 			$itemName = $item['name'] ?? '';
-			if (empty($itemType) || empty($itemName)) { $errorCount++; continue; }
+			if (empty($itemType) || empty($itemName) || !is_string($itemName) || basename($itemName)[0] === '.') { $errorCount++; continue; }
 			$itemPath = rtrim($fullPath, '/') . '/' . $itemName;
-			if (strpos(realpath($itemPath), realpath($baseUploadPath)) === 0 && file_exists($itemPath)) {
+			if (strpos((string)realpath($itemPath), realpath($baseUploadPath)) === 0 && file_exists($itemPath)) {
 				if ($itemType === 'file' && is_file($itemPath)) {
 					unlink($itemPath) ? $successCount++ : $errorCount++;
 				} elseif ($itemType === 'folder' && is_dir($itemPath)) {
@@ -401,7 +413,7 @@ if (isset($_POST['batch_delete']) && (
 
 // Folder deletion
 if (isset($_POST['delete_folder']) && !empty($_POST['delete_folder'])) {
-	if (!isset($_POST['csrf_token']) || $_POST['csrf_token'] !== $_SESSION['csrf_token']) {
+	if (!is_string($_POST['csrf_token'] ?? null) || !hash_equals($_SESSION['csrf_token'], $_POST['csrf_token'])) {
 		$_SESSION['error'] = __t('auth_csrf_error');
 		header('Location: file-manager.php?path=' . urlencode($currentPath));
 		exit;
@@ -471,15 +483,6 @@ foreach ($contents as $item) {
 	}
 }
 
-if (!function_exists('formatFileSize')) {
-	function formatFileSize($bytes) {
-		$units = ['B', 'KB', 'MB', 'GB', 'TB'];
-		$bytes = max($bytes, 0);
-		$pow   = min(floor(($bytes ? log($bytes) : 0) / log(1024)), count($units) - 1);
-		return round($bytes / pow(1024, $pow), 2) . ' ' . $units[$pow];
-	}
-}
-
 function getPublicUrl($path, $file) {
 	$baseUrl = (_sl_request_is_https() ? 'https' : 'http') . '://' . _sl_request_host();
 	$baseDir = rtrim(dirname(dirname($_SERVER['SCRIPT_NAME'])), '/');
@@ -522,8 +525,8 @@ function handleRename() {
 	global $baseUploadPath, $currentPath, $allowedTypes;
 	$itemType     = $_POST['item_type']     ?? '';
 	$originalName = $_POST['original_name'] ?? '';
-	$newName      = basename($_POST['new_name'] ?? '');
-	if (empty($itemType) || empty($originalName) || $newName === '') {
+	$newName      = admin_safe_upload_name(preg_replace('/[^\w\.\-]/u', '_', basename((string)($_POST['new_name'] ?? ''))));
+	if (empty($itemType) || empty($originalName) || $newName === '' || !is_string($originalName) || basename($originalName)[0] === '.') {
 		return ['success' => false, 'message' => __t('fm_rename_missing_data')];
 	}
 	$dir              = rtrim($baseUploadPath . $currentPath, '/');
@@ -570,6 +573,9 @@ function handleMove() {
 	$items        = json_decode($_POST['items']         ?? '[]', true);
 	$targetFolder = $_POST['target_folder'] ?? '';
 	$targetPath   = $_POST['target_path']   ?? '';
+	if (!is_array($items) || !is_string($targetFolder) || !is_string($targetPath)) {
+		return ['success' => false, 'message' => __t('fm_invalid_request')];
+	}
 	if (empty($items) || (empty($targetFolder) && empty($targetPath))) {
 		return ['success' => false, 'message' => __t('fm_move_missing_data')];
 	}
@@ -597,11 +603,11 @@ function handleMove() {
 	$errors       = [];
 	foreach ($items as $item) {
 		$itemType = $item['type'] ?? '';
-		$itemName = $item['name'] ?? '';
-		if (empty($itemType) || empty($itemName)) { $failCount++; $errors[] = __t('fm_invalid_item_data'); continue; }
+		$itemName = is_string($item['name'] ?? null) ? basename($item['name']) : '';
+		if (empty($itemType) || $itemName === '' || $itemName[0] === '.') { $failCount++; $errors[] = __t('fm_invalid_item_data'); continue; }
 		$sourcePath      = $currentDirPath . '/' . $itemName;
 		$destinationPath = $targetFolderPath . '/' . $itemName;
-		if (!file_exists($sourcePath))       { $failCount++; $errors[] = sprintf(__t('fm_item_not_found'), $itemName); continue; }
+		if (!file_exists($sourcePath) || fm_assert_within_base($sourcePath, $baseUploadPath) === null) { $failCount++; $errors[] = sprintf(__t('fm_item_not_found'), $itemName); continue; }
 		if (file_exists($destinationPath))   { $failCount++; $errors[] = sprintf(__t('fm_destination_exists'), $itemName); continue; }
 		if ($itemType === 'folder') {
 			$srcNorm = rtrim($sourcePath, '/') . '/';
@@ -663,6 +669,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 		case 'rename':      echo json_encode(handleRename());      exit;
 		case 'move':         echo json_encode(handleMove());        exit;
 		case 'check_usage':  echo json_encode(handleCheckUsage());  exit;
+		default:
+			$pluginResult = pl_apply_filter('admin_file_manager_action', null, (string)$_POST['action'], $baseUploadPath);
+			if (is_array($pluginResult)) { echo json_encode($pluginResult); exit; }
+			http_response_code(400);
+			echo json_encode(['success' => false, 'message' => 'Unknown action']);
+			exit;
 	}
 }
 
@@ -682,40 +694,6 @@ $extraHead = '<link rel="stylesheet" href="assets/css/admin-filemanager.css?v=' 
 ob_start();
 ?>
 <div class="file-manager">
-	<div class="fm-controls-header">
-		<button class="btn btn-outline" id="fm-controls-toggle">
-			<span id="fm-controls-toggle-icon">▶</span>&ensp;<?php _e('file_upload'); ?>
-		</button>
-	</div>
-	<div class="file-manager-controls" id="fm-controls-panel">
-		<div class="upload-form">
-			<h3 class="form-title"><?php _e('file_upload'); ?></h3>
-			<form method="post" enctype="multipart/form-data" id="upload-form">
-				<input type="hidden" name="csrf_token" value="<?php echo hsc($_SESSION['csrf_token']); ?>">
-				<input type="file" name="upload_files[]" id="file-input" multiple style="position:absolute;width:0;height:0;overflow:hidden;opacity:0;">
-				<div class="dropzone" id="dropzone" tabindex="0">
-					<p><?php _e('fm_dropzone_text'); ?></p>
-					<p style="font-size:.8em;color:var(--text-muted)"><?php _e('fm_upload_limit'); ?></p>
-				</div>
-				<div class="upload-progress" id="upload-progress" style="display:none;">
-					<p><?php _e('fm_uploading_files'); ?> <span id="file-count">0</span> :</p>
-					<span id="progress-stage" class="progress-stage"><?php _e('fm_starting'); ?></span>
-					<div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
-					<p id="progress-message" class="progress-message"></p>
-				</div>
-				<button class="btn btn-primary" type="submit" id="upload-button" style="margin-top:10px;"><?php _e('fm_upload_btn'); ?></button>
-			</form>
-		</div>
-		<div class="folder-form">
-			<h3 class="form-title"><?php _e('new_folder'); ?></h3>
-			<form method="post">
-				<input type="hidden" name="csrf_token" value="<?php echo hsc($_SESSION['csrf_token']); ?>">
-				<input type="text" name="folder_name" placeholder="<?php _e('fm_folder_name_placeholder'); ?>" required>
-				<button class="btn btn-primary" type="submit" name="create_folder"><?php _e('create'); ?></button>
-			</form>
-		</div>
-	</div>
-
 	<div class="bulk-actions" id="bulk-actions" style="display:none;">
 		<form method="post" id="bulk-form">
 			<input type="hidden" name="bulk_delete" value="1">
@@ -739,13 +717,16 @@ ob_start();
 				<span class="folder-info"><?php echo sprintf(__t('fm_folder_file_count'), count($folders), count($files)); ?></span>
 			</div>
 			<div class="view-controls">
+				<button class="btn btn-primary btn-sm" id="fm-controls-toggle" type="button">
+					<?php echo admin_icon('upload', 'style="vertical-align:-3px;margin-right:6px"', 15); ?><?php _e('file_upload'); ?> <span id="fm-controls-toggle-icon">▾</span>
+				</button>
 				<button id="toggle-view-mode" class="btn-cl" data-mode="grid"><?php echo admin_icon('list', 'style="vertical-align:-2px;margin-right:4px"', 13); ?><?php _e('fm_list_view'); ?></button>
 			</div>
 		</div>
 	</div>
 
 	<div class="fm-toolbar" id="fm-toolbar">
-		<input type="search" id="fm-search" placeholder="<?php _e('fm_search_placeholder'); ?>" autocomplete="off">
+		<div class="search-field"><?php echo admin_icon('search', '', 16, 'admin-icon search-field-icon'); ?><input type="search" id="fm-search" placeholder="<?php _e('fm_search_placeholder'); ?>" autocomplete="off"></div>
 		<select id="fm-type-filter">
 			<option value="all"><?php _e('fm_filter_all'); ?></option>
 			<option value="image"><?php _e('fm_filter_images'); ?></option>
@@ -764,6 +745,33 @@ ob_start();
 			<option value="size-asc"><?php _e('fm_sort_size_asc'); ?></option>
 		</select>
 		<span id="fm-results-count" class="fm-results-count"></span>
+		<form method="post" class="fm-newfolder" id="fm-newfolder">
+			<input type="hidden" name="csrf_token" value="<?php echo hsc($_SESSION['csrf_token']); ?>">
+			<?php echo admin_icon('folder-open', '', 16); ?>
+			<input type="text" name="folder_name" placeholder="<?php echo hsc(__t('new_folder')); ?>" aria-label="<?php echo hsc(__t('new_folder')); ?>" autocomplete="off" required>
+			<button class="btn btn-primary btn-sm" type="submit" name="create_folder"><?php echo admin_icon('plus', '', 14); ?> <?php _e('create'); ?></button>
+		</form>
+	</div>
+
+	<div class="file-manager-controls" id="fm-controls-panel">
+		<div class="upload-form">
+			<form method="post" enctype="multipart/form-data" id="upload-form">
+				<input type="hidden" name="csrf_token" value="<?php echo hsc($_SESSION['csrf_token']); ?>">
+				<input type="file" name="upload_files[]" id="file-input" multiple style="position:absolute;width:0;height:0;overflow:hidden;opacity:0;">
+				<div class="dropzone" id="dropzone" tabindex="0">
+					<?php echo admin_icon('upload', '', 44, 'admin-icon dropzone-icon'); ?>
+					<p><?php _e('fm_dropzone_text'); ?></p>
+				</div>
+				<div class="upload-progress" id="upload-progress" style="display:none;">
+					<p><?php _e('fm_uploading_files'); ?> <span id="file-count">0</span> :</p>
+					<span id="progress-stage" class="progress-stage"><?php _e('fm_starting'); ?></span>
+					<div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+					<p id="progress-message" class="progress-message"></p>
+				</div>
+				<button class="btn btn-primary" type="submit" id="upload-button" style="margin-top:10px;" hidden><?php _e('fm_upload_btn'); ?></button>
+			</form>
+		</div>
+		<script>window.FM_UPLOAD_LIMITS = <?php echo json_encode($uploadLimits, JSON_HEX_TAG); ?>;</script>
 	</div>
 
 	<div class="file-grid">
@@ -783,13 +791,14 @@ ob_start();
 				<div class="folder-icon">
 					<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
 						<path opacity="0.6" d="M1.4 1.9C0.65 1.9,0,2.6,0,3.4L0,21.1C0,21.2,0,21.3,0,21.4C0.16,22,0.74,22.5,1.4,22.5L20.2,22.5C20.9,22.5,21.5,22,21.6,21.3C21.6,21.3,21.6,21.2,21.6,21.2L24,8.2L24,8.1C24,7.4,23.4,6.7,22.6,6.7L22.6,5.3C22.6,4.5,22,3.8,21.1,3.8L8.6,3.8C8.6,3.8,8.5,3.8,8.5,3.8C8.4,3.6,8.2,3.4,8.1,3.1C7.9,2.9,7.8,2.6,7.6,2.4C7.4,2.1,7,1.9,6.6,1.9Z"/>
+						<path class="folder-icon-back-open" d="M1.4 1.9L6.6 1.9C7 1.9,7.4 2.1,7.6 2.4C7.8 2.6,7.9 2.9,8.1 3.1C8.2 3.4,8.4 3.6,8.5 3.8L21 3.8C21.7 3.8,22.2 4.4,22.2 5.1L22.2 21.1C22.2 21.9,21.6 22.5,20.8 22.5L1.4 22.5C0.74 22.5,0.16 22,0 21.4L0 3.4C0 2.6,0.65 1.9,1.4 1.9Z"/>
 						<path class="folder-icon-front" d="M3.8 7.7L22.6,7.7C22.9,7.7,23,7.9,23,8.1L20.7,20.9C20.6,20.9,20.6,21,20.6,21C20.6,21.1,20.6,21.1,20.5,21.2C20.4,21.4,20.2,21.5,20,21.5L1.4,21.5C1.1,21.5,1,21.3,1,21.1L3.3,8.3C3.3,8.1,3.5,7.7,3.8,7.7Z"/>
 					</svg>
 				</div>
 				<div class="folder-name"><?php echo hsc($folder); ?></div>
 			</div>
 			<a href="?path=<?php echo urlencode($currentPath . $folder . '/'); ?>" class="folder-navigate-btn">
-				<span class="navigate-icon"><?php _e('fm_open'); ?></span>
+				<?php echo admin_icon('folder-open', '', 16); ?><?php _e('fm_open'); ?>
 			</a>
 			<div class="folder-drag-overlay"><?php _e('fm_drop_here'); ?></div>
 			<div class="file-actions">
@@ -828,7 +837,7 @@ ob_start();
 			<input type="checkbox" class="selection-checkbox" data-filename="<?php echo hsc($file['name']); ?>" style="display:none;">
 			<?php if (in_array(strtolower($file['type']), $_fm_imageExts)): ?>
 			<div class="file-thumbnail">
-				<img src="<?php echo getPublicUrl($currentPath, $file['name']); ?>" alt="<?php echo hsc($file['name']); ?>">
+				<img src="<?php echo hsc(getPublicUrl($currentPath, rawurlencode($file['name']))); ?>" alt="<?php echo hsc($file['name']); ?>">
 			</div>
 			<?php else: ?>
 			<div class="file-icon"><?php echo getFileIcon($file['type']); ?></div>
@@ -836,10 +845,10 @@ ob_start();
 			<div class="file-name"><?php echo hsc($file['name']); ?></div>
 			<div class="file-size"><?php echo $file['size']; ?></div>
 			<div class="file-actions">
-				<a href="<?php echo getPublicUrl($currentPath, $file['name']); ?>" class="view-img-btn fm-icon-btn" target="_blank" title="<?php _e('view'); ?>">
+				<a href="<?php echo hsc(getPublicUrl($currentPath, rawurlencode($file['name']))); ?>" class="view-img-btn fm-icon-btn" target="_blank" title="<?php _e('view'); ?>">
 					<?php echo admin_icon('eye', '', 14); ?>
 				</a>
-				<a href="#" class="copy-url-btn fm-icon-btn" data-url="<?php echo getPublicUrl($currentPath, $file['name']); ?>" title="<?php _e('fm_copy_url_btn'); ?>">
+				<a href="#" class="copy-url-btn fm-icon-btn" data-url="<?php echo hsc(getPublicUrl($currentPath, rawurlencode($file['name']))); ?>" title="<?php _e('fm_copy_url_btn'); ?>">
 					<?php echo admin_icon('link', '', 16); ?>
 				</a>
 				<a href="#" class="rename-btn fm-icon-btn" data-name="<?php echo hsc($file['name']); ?>" data-type="file" title="<?php _e('file_rename'); ?>">
@@ -900,8 +909,10 @@ ob_start();
 	</div>
 </div>
 <div id="folder-drag-overlay" class="folder-drag-overlay"><?php _e('fm_drop_here'); ?></div>
+<script src="assets/js/image-viewer.js?v=<?php echo @filemtime(__DIR__ . '/assets/js/image-viewer.js'); ?>"></script>
 <script src="assets/js/file-manager.js?v=<?php echo @filemtime(__DIR__ . '/assets/js/file-manager.js'); ?>"></script>
 <?php
 $extraFooterScripts = ob_get_clean();
+$extraFooterScripts .= (string)pl_apply_filter('admin_file_manager_footer', '', $currentPath);
 
 require_once 'includes/layout.php';

@@ -58,14 +58,14 @@ No Composer. No npm. No database setup.
 
 > ⚠️ Always run `install.php` before using the CMS. See the [Installation Guide](https://docs.synaptikcms.com/getting-started/#toc-installing-your-site) for details.
 
-**Note:** The default install package ships only with the default theme. Free, clean, responsive themes are available on the [official themes page](https://synaptikcms.com/themes/), and official plugins on the [plugins page](https://synaptikcms.com/plugins/).
+**Note:** The default install package ships with the default theme (Mono) and a Starter theme as a base to build you own. 
+Free, clean, responsive themes are available on the [official themes page](https://synaptikcms.com/themes/), and official plugins on the [plugins page](https://synaptikcms.com/plugins/).
 
 ---
 
 ## Highlights
 
 **Content** 
-- 3 content types (Articles, Pages, Projects, can all be renamed) 
 - WYSIWYG & Markdown editors 
 - Drafts with autosave 
 - Scheduled publication 
@@ -73,6 +73,8 @@ No Composer. No npm. No database setup.
 - Hierarchical categories
 - Tags 
 - Custom fields 
+- 3 default content types (Articles, Pages, Projects, can all be renamed) 
+- Custom content types
 - Image galleries (grid/masonry/justified/carousel) 
 - Shortcodes (`[toc]`, `[gallery]`, `[callout]`, `[contact_form]`, ...)
 
@@ -81,7 +83,7 @@ No Composer. No npm. No database setup.
 - Batch image optimizer 
 - Menu builder 
 - Live template editor with auto-backup 
-- SEO overview 
+- SEO overview tool
 - Sitemap generator 
 - One-click ZIP backup/restore 
 - One-click updates for core, themes and plugins
@@ -137,7 +139,9 @@ More themes at https://synaptikcms.com/themes/. Full [theming guides](https://sy
 
 ## Plugins
 
-Plugins live in `/plugins/{plugin-name}/`, self-contained with their own routing, data storage and admin screens — no core file edits required. Install by uploading a `.zip` from **Admin → Plugins**, activate and deactivate with one click. Official plugins at [synaptikcms.com/plugins](https://synaptikcms.com/plugins/). Full [Plugin developer documentation](https://docs.synaptikcms.com/category/plugins/).
+Plugins live in `/plugins/{plugin-name}/`, self-contained with their own routing, data storage and admin screens — no core file edits required. Install by uploading a `.zip` from **Admin → Plugins**, activate and deactivate with one click. 
+Official plugins at [synaptikcms.com/plugins](https://synaptikcms.com/plugins/). 
+Full [Plugin developer documentation](https://docs.synaptikcms.com/category/plugins/).
 
 ---
 

@@ -37,9 +37,20 @@ if (!function_exists('sl_type_label')) {
     }
 }
 
+if (!function_exists('admin_safe_upload_name')) {
+	function admin_safe_upload_name($filename) {
+		$filename = ltrim(basename((string)$filename), '.');
+		$dot = strrpos($filename, '.');
+		if ($dot === false) {
+			return $filename;
+		}
+		return str_replace('.', '_', substr($filename, 0, $dot)) . substr($filename, $dot);
+	}
+}
+
 if (!function_exists('sanitizeFileName')) {
 	function sanitizeFileName($filename) {
-		$filename = preg_replace("/[^a-zA-Z0-9._-]/", "", $filename);
+		$filename = admin_safe_upload_name(preg_replace("/[^a-zA-Z0-9._-]/", "", $filename));
 		$filename = substr($filename, 0, 255);
 		if (empty($filename)) {
 			$filename = 'unnamed_file_' . time();

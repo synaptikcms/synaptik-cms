@@ -160,3 +160,44 @@ function sl_load_all_items(string $type): array
     return $items;
 }
 
+
+function sl_site_relative_path(string $url): string
+{
+    $path = (string) parse_url($url, PHP_URL_PATH);
+    $base = (string) parse_url(getBaseUrl(), PHP_URL_PATH);
+    if ($base !== '/' && strpos($path, $base) === 0) {
+        $path = substr($path, strlen($base) - 1);
+    }
+    $trimmed = trim(rawurldecode($path), '/');
+    return $trimmed === '' ? '/' : '/' . $trimmed . '/';
+}
+
+function sl_slug_redirects_path(): string
+{
+    return sl_data_dir() . '/slug-redirects.json';
+}
+
+function sl_slug_redirect_lookup(array $map, string $path): ?string
+{
+    $target = $map[$path] ?? null;
+    if (!is_string($target) || !preg_match('#^/(?!/)#', $target)) return null;
+    return $target;
+}
+
+function sl_slug_redirects_load(): array
+{
+    $file = sl_slug_redirects_path();
+    if (!is_file($file)) return [];
+    $map = json_decode((string) file_get_contents($file), true);
+    return is_array($map) ? $map : [];
+}
+
+function sl_slug_redirect_maybe(): void
+{
+    $map = sl_slug_redirects_load();
+    if (!$map) return;
+    $target = sl_slug_redirect_lookup($map, sl_site_relative_path($_SERVER['REQUEST_URI'] ?? '/'));
+    if ($target === null) return;
+    header('Location: ' . rtrim(getBaseUrl(), '/') . $target, true, 301);
+    exit;
+}

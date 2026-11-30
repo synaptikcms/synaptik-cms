@@ -185,3 +185,16 @@ function getPageTemplates(): array {
 	return $templates;
 }
 
+function admin_theme_lang_dir(): string {
+	$theme = (string)(admin_load_config()['active_theme'] ?? '');
+	if (!preg_match('/^[A-Za-z0-9_-]+$/', $theme)) return '';
+
+	$base = realpath(dirname(__DIR__, 3) . '/theme');
+	if ($base === false) return '';
+
+	$dir = realpath($base . '/' . $theme . '/lang');
+	if ($dir === false || strpos($dir, $base . DIRECTORY_SEPARATOR) !== 0) return '';
+	if (!is_file($dir . '/en.json')) return '';
+
+	return $dir . '/';
+}
