@@ -2,7 +2,7 @@
 
 All notable changes to Synaptik CMS are documented here.  
 
-## [1.4.9] — 2026-11-TBD
+## [1.4.9] — 2026-11-30
 
 ### Added
 
